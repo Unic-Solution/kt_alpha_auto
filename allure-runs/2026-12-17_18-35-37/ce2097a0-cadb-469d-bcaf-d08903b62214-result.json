@@ -1,0 +1,1 @@
+{"uuid":"ce2097a0-cadb-469d-bcaf-d08903b62214","name":"[테스트케이스 75번] 내 번호","status":"failed","start":1797501201945,"stop":1797501201957,"labels":[{"name":"epic","value":"PC Web"},{"name":"feature","value":"통합 테스트 (20261217_18:35:43)"},{"name":"story","value":"[테스트케이스 75번] 내 번호"}],"statusDetails":{"message":"Error: page.goto: Target page, context or browser has been closed"}}

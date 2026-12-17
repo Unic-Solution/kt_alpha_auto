@@ -1,0 +1,1 @@
+{"uuid":"6214b98d-5ea2-4d53-a98c-32e10444b7f2","name":"[테스트케이스 56번] 장바구니","status":"failed","start":1797501197377,"stop":1797501197385,"labels":[{"name":"epic","value":"PC Web"},{"name":"feature","value":"통합 테스트 (20261217_18:35:43)"},{"name":"story","value":"[테스트케이스 56번] 장바구니"}],"statusDetails":{"message":"Error: page.goto: Target page, context or browser has been closed"}}

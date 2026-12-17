@@ -1,0 +1,1 @@
+{"uuid":"9e72fd3a-8c18-435d-9425-55382dea7e1e","name":"[테스트케이스 59번] 최근 본 상품","status":"failed","start":1797501198170,"stop":1797501198180,"labels":[{"name":"epic","value":"PC Web"},{"name":"feature","value":"통합 테스트 (20261217_18:35:43)"},{"name":"story","value":"[테스트케이스 59번] 최근 본 상품"}],"statusDetails":{"message":"Error: page.goto: Target page, context or browser has been closed"}}
