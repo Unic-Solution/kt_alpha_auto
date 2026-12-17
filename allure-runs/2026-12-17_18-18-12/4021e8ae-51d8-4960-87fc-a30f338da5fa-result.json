@@ -1,0 +1,1 @@
+{"uuid":"4021e8ae-51d8-4960-87fc-a30f338da5fa","name":"[테스트케이스 87번] 검색 추천구좌","status":"passed","start":1797499876538,"stop":1797499883336,"labels":[{"name":"epic","value":"PC Web"},{"name":"feature","value":"통합 테스트 (20261217_18:18:20)"},{"name":"story","value":"[테스트케이스 87번] 검색 추천구좌"}],"parameters":[{"name":"선택한 인기 검색어","value":"신미사"},{"name":"방송 상품 개수","value":"10"}]}

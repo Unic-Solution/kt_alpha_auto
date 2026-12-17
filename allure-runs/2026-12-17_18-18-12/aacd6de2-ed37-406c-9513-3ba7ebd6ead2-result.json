@@ -1,0 +1,1 @@
+{"uuid":"aacd6de2-ed37-406c-9513-3ba7ebd6ead2","name":"[테스트케이스 53번] 회원 정보 수정","status":"passed","start":1797499474364,"stop":1797499509724,"labels":[{"name":"epic","value":"PC Web"},{"name":"feature","value":"통합 테스트 (20261217_18:18:20)"},{"name":"story","value":"[테스트케이스 53번] 회원 정보 수정"}],"parameters":[{"name":"본인인증","value":"true"}]}
