@@ -1,0 +1,1 @@
+{"uuid":"1c60d4eb-4172-4247-bbbe-46176f3138af","name":"[테스트케이스 88번] 빈 장바구니 추천구좌","status":"passed","start":1797569454189,"stop":1797569462241,"labels":[{"name":"epic","value":"PC Web"},{"name":"feature","value":"통합 테스트 (20261218_13:34:44)"},{"name":"story","value":"[테스트케이스 88번] 빈 장바구니 추천구좌"}],"parameters":[{"name":"장바구니 상태","value":"비어 있음"},{"name":"추천 상품 개수","value":"10"}]}

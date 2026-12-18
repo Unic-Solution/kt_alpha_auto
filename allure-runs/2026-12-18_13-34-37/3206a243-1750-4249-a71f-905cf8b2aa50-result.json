@@ -1,0 +1,1 @@
+{"uuid":"3206a243-1750-4249-a71f-905cf8b2aa50","name":"[테스트케이스 65번] 기프티쇼 카테고리","status":"passed","start":1797569127780,"stop":1797569142356,"labels":[{"name":"epic","value":"PC Web"},{"name":"feature","value":"통합 테스트 (20261218_13:34:44)"},{"name":"story","value":"[테스트케이스 65번] 기프티쇼 카테고리"}],"parameters":[{"name":"필터 적용 전 상품 개수","value":"32"},{"name":"필터 적용 후 상품 개수","value":"3"}]}
