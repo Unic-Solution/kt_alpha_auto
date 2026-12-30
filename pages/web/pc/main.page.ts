@@ -33,25 +33,36 @@ export class MainPage extends BasePage {
     }).toPass({ timeout: 15_000, intervals: [500] });
   }
 
-  /** GNB 전체 순회 - 각 항목 클릭 후 main 영역 노출 여부 반환 */
-  async isAllNavItemsVisible(): Promise<{ index: number; isVisible: boolean }[]> {
+  /** GNB 전체 순회 - 실행 시점에 노출된 메뉴를 읽어 각 항목의 이동과 본문 노출을 확인한다. */
+  async isAllNavItemsVisible(): Promise<{ index: number; name: string; isVisible: boolean }[]> {
     const nav = this.page.locator(PcLocators.main.gnb);
     const buttons = this.page.locator(PcLocators.main.gnbButtons);
-    const results: { index: number; isVisible: boolean }[] = [];
-    await expect.poll(() => buttons.count(), { message: 'GNB 메뉴 로딩' })
-      .toBeGreaterThanOrEqual(PcLocators.main.gnbMenuIds.length);
+    const slides = this.page.locator(PcLocators.main.gnbSlides);
+    const results: { index: number; name: string; isVisible: boolean }[] = [];
+    // 운영 메뉴는 수시로 바뀌므로 개수·이름·ID를 고정하지 않고, 메뉴와 본문 슬라이드가 1:1인지로 로딩 완료를 판단한다.
+    await expect(async () => {
+      const count = await buttons.count();
+      expect(count, 'GNB 메뉴가 하나 이상 있어야 한다').toBeGreaterThan(0);
+      expect(await slides.count(), 'GNB 메뉴와 본문 슬라이드 수가 같아야 한다').toBe(count);
+    }).toPass({ timeout: 15_000, intervals: [500] });
     const menuCount = await buttons.count();
+    const visitedMenuIds = new Set<string>();
+    console.log(`[GNB] 현재 메뉴 ${menuCount}개 확인`);
 
     // 최상단의 숨김 상태와 스크롤 후 실제 화면 내 노출을 구분한다.
     await this.page.evaluate(() => window.scrollTo(0, 0));
     await expect(nav).toBeHidden();
     for (let index = 0; index < menuCount; index++) {
-      await this.page.evaluate(() => window.scrollTo(0, 1600));
-      await expect.poll(() => this.page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-      await this.page.waitForTimeout(400);
-      await this.page.evaluate(() => window.scrollBy(0, -300));
-      await expect(nav).toBeVisible();
-      await expect(nav).toBeInViewport();
+      // 홈 팝업이 늦게 떠서 화면을 덮으면 GNB가 숨겨지므로, 팝업을 닫고 스크롤 동작을 다시 한다.
+      await expect(async () => {
+        await this.closeModal(100);
+        await this.page.evaluate(() => window.scrollTo(0, 1600));
+        await expect.poll(() => this.page.evaluate(() => window.scrollY), { timeout: 3_000 }).toBeGreaterThan(300);
+        await this.page.waitForTimeout(400);
+        await this.page.evaluate(() => window.scrollBy(0, -300));
+        await expect(nav, '스크롤 후 GNB가 노출되어야 한다').toBeVisible({ timeout: 2_000 });
+        await expect(nav).toBeInViewport({ timeout: 1_000 });
+      }).toPass({ timeout: 20_000, intervals: [500] });
       await this.closeModal(500);
       const button = buttons.nth(index);
       const name = (await button.innerText()).replace(/\s+/g, ' ');
@@ -62,14 +73,19 @@ export class MainPage extends BasePage {
         await button.click({ timeout: 3_000 });
       }).toPass({ timeout: 10_000, intervals: [500] });
       await expect(this.page).toHaveURL(url => /^G\d+$/.test(url.searchParams.get('gnbMenuId') ?? ''));
-      await expect(button).toHaveClass(/Header_active/);
-      const slide = this.page.locator(PcLocators.main.gnbSlides).nth(index);
+      // 본문을 불러오는 동안에는 선택 상태 대신 로딩 상태가 표시된다.
+      await expect(button, `${name} 메뉴의 본문 로딩이 끝나고 선택 상태가 되어야 한다`).toHaveClass(/Header_active/, { timeout: 20_000 });
+      const slide = slides.nth(index);
       await expect(slide).toHaveClass(/swiper-slide-active/);
       await expect(slide).toBeInViewport();
       await expect(slide).not.toHaveText('');
       await this.closeModal();
+      // 이동 중에는 URL이 잠시 다른 메뉴를 가리킬 수 있으므로, 전환이 끝난 뒤 메뉴마다 목적지가 다른지 확인한다.
+      const menuId = new URL(this.page.url()).searchParams.get('gnbMenuId') ?? '';
+      expect([...visitedMenuIds], `${name} 메뉴가 앞선 메뉴와 같은 목적지(${menuId})로 이동했다`).not.toContain(menuId);
+      visitedMenuIds.add(menuId);
       console.log(`[GNB ${index + 1}] 목적지·선택 상태·본문 노출 확인: ${this.page.url()}`);
-      results.push({ index, isVisible: true });
+      results.push({ index, name, isVisible: true });
     }
     // 최상단 GNB 숨김 요구사항은 홈 화면에 적용한다.
     await this.goToHome();
@@ -85,7 +101,46 @@ export class MainPage extends BasePage {
     return true;
   }
 
-  /** 홈 확장 구좌에서 실제 표시되는 상품 정보와 이미지 로딩을 검증한다. */
+  /** 홈 ON AIR의 편성표 버튼으로 이동한다. 늦게 뜬 홈 팝업이 버튼을 가리면 닫고 다시 누른다. */
+  private async openScheduleFromOnAir() {
+    const button = this.page.locator(PcLocators.main.onAirDisplay).locator(PcLocators.main.onAirSchedule);
+    const isSchedule = (url: URL) => url.searchParams.get('gnbMenuId') === 'G000000002';
+    await expect(async () => {
+      if (!isSchedule(new URL(this.page.url()))) {
+        await this.closeModal(100);
+        await button.click({ timeout: 3_000 });
+      }
+      await expect(this.page, '편성표로 이동해야 한다').toHaveURL(isSchedule, { timeout: 5_000 });
+    }).toPass({ timeout: 30_000, intervals: [500] });
+  }
+
+  /** ON AIR 구좌는 상태에 따라 상품 이미지(1장 이상) 또는 방송 영상을 표시하므로, 표시 중인 쪽의 로딩을 확인한다. */
+  private async expectOnAirMediaLoaded(productName: string) {
+    const section = this.page.locator(PcLocators.main.onAirDisplay);
+    const image = section.locator(PcLocators.main.onAirImage).filter({ visible: true }).first();
+    const video = section.locator(PcLocators.main.onAirVideoThumb).filter({ visible: true }).first();
+    // 확인하는 도중 이미지에서 영상으로 바뀔 수 있어 표시 상태부터 다시 확인한다.
+    await expect(async () => {
+      await expect(image.or(video).first(), 'ON AIR 상품 이미지 또는 방송 영상이 노출되어야 한다').toBeVisible({ timeout: 3_000 });
+      if (await image.isVisible()) {
+        const alt = (await image.getAttribute('alt', { timeout: 1_000 }))?.replace(/\s+/g, ' ').trim();
+        expect(alt, 'ON AIR 상품명과 이미지 대체 텍스트가 일치해야 한다').toBe(productName);
+        expect(await image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0, undefined, { timeout: 1_000 }),
+          'ON AIR 상품 이미지가 정상 로딩되어야 한다').toBe(true);
+        return;
+      }
+      const posterLoaded = await video.evaluate(async node => {
+        const src = getComputedStyle(node).backgroundImage.match(/^url\("(.+)"\)$/)?.[1];
+        if (!src) return false;
+        const poster = new Image();
+        poster.src = src;
+        return poster.decode().then(() => poster.naturalWidth > 0, () => false);
+      }, undefined, { timeout: 3_000 });
+      expect(posterLoaded, 'ON AIR 방송 영상의 대표 이미지가 정상 로딩되어야 한다').toBe(true);
+    }).toPass({ timeout: 20_000, intervals: [500] });
+  }
+
+  /** 홈 확장 구좌에서 실제 표시되는 상품 정보와 이미지·영상 로딩을 검증한다. */
   async getOnAirProductInfo() {
     const section = this.page.locator(PcLocators.main.onAirDisplay);
     await expect(section).toHaveCount(1);
@@ -98,14 +153,7 @@ export class MainPage extends BasePage {
     await expect(title).toHaveAttribute('href', /\/display\/product\/\d+(?:[?]|$)/);
     const name = (await title.innerText()).replace(/\s+/g, ' ').trim();
     const productId = (await title.getAttribute('href'))!.match(/\/product\/(\d+)/)![1];
-    const image = section.locator(PcLocators.main.onAirImage);
-    await expect(image).toBeVisible();
-    await expect.poll(async () => (await image.getAttribute('alt'))?.replace(/\s+/g, ' ').trim(), {
-      message: 'ON AIR 상품명과 이미지 대체 텍스트가 일치해야 한다',
-    }).toBe(name);
-    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), {
-      message: 'ON AIR 상품 이미지가 정상 로딩되어야 한다', timeout: 10_000,
-    }).toBe(true);
+    await this.expectOnAirMediaLoaded(name);
     const price = section.locator(PcLocators.main.onAirPrice);
     await expect(price).toBeVisible();
     await expect(price).toHaveText(/[\d,]+원/);
@@ -118,8 +166,7 @@ export class MainPage extends BasePage {
   /** 편성표의 live 방송 안에서 해당 상품 정보를 읽는다. */
   async getLiveScheduleProductInfo(productId: string) {
     expect(productId).toMatch(/^\d+$/);
-    await this.page.locator(PcLocators.main.onAirDisplay).locator(PcLocators.main.onAirSchedule).click();
-    await expect(this.page).toHaveURL(url => url.searchParams.get('gnbMenuId') === 'G000000002');
+    await this.openScheduleFromOnAir();
     const live = this.page.locator(PcLocators.main.liveBroadcast);
     await expect(live.first(), '편성표에 현재 방송이 있어야 한다').toBeVisible();
     const product = live.locator(PcLocators.main.liveProduct).filter({
@@ -178,8 +225,7 @@ export class MainPage extends BasePage {
 
   /** 홈 편성표 버튼으로 이동하고 현재 방송 앞뒤의 대표 상품·시각을 읽는다. */
   async getAdjacentScheduleProducts() {
-    await this.page.locator(PcLocators.main.onAirDisplay).locator(PcLocators.main.onAirSchedule).click();
-    await expect(this.page).toHaveURL(url => url.searchParams.get('gnbMenuId') === 'G000000002');
+    await this.openScheduleFromOnAir();
     const broadcasts = this.page.locator(PcLocators.main.broadcasts);
     await expect(this.page.locator(PcLocators.main.liveBroadcast)).toHaveCount(1);
     const liveIndex = await broadcasts.evaluateAll(nodes => nodes.findIndex(n => n.getAttribute('data-broadcast-state') === 'live'));
@@ -294,8 +340,7 @@ export class MainPage extends BasePage {
   /** 상담 방송 등 홈에서 구매할 수 없으면 가장 가까운 이전 일반 방송을 선택한다. */
   async selectSchedulePurchaseOption() {
     console.log('[구매하기] 홈 ON AIR에서 바로 구매할 수 없어 편성표로 전환합니다.');
-    await this.page.locator(PcLocators.main.onAirDisplay).locator(PcLocators.main.onAirSchedule).click();
-    await expect(this.page).toHaveURL(url => url.searchParams.get('gnbMenuId') === 'G000000002');
+    await this.openScheduleFromOnAir();
     const broadcasts = this.page.locator(PcLocators.main.broadcasts);
     await expect(broadcasts.first()).toBeAttached();
     const states = await broadcasts.evaluateAll(nodes => nodes.map(n => n.getAttribute('data-broadcast-state')));
@@ -496,35 +541,23 @@ export class MainPage extends BasePage {
     return true;
   }
 
-  /** 카테고리 버튼 클릭 */
-  async clickCategoryButton() {
-    await this.click(PcLocators.main.categoryButton);
-  }
-
-  /** 카테고리 1depth(홈쇼핑) 클릭 */
-  async clickHomeShoppingOneDepth() {
-    await this.click(PcLocators.main.homeShoppingOneDepthButton);
-  }
-
-  /** 카테고리 2depth 랜덤 클릭 */
-  async clickCategoryTwoDepth() {
-    const count = await this.count(PcLocators.main.categoryTwoDepthButton);
-    const randomNum = this.getRandomIndex(count);
-    await this.nthClick(PcLocators.main.categoryTwoDepthButton, randomNum);
-  }
-
-  /** 홈쇼핑 3depth 랜덤 클릭 */
-  async clickHomeShoppingThreeDepth() {
-    const count = await this.count(PcLocators.main.homeShoppingThreeDepthButton);
-    const randomNum = this.getRandomIndex(count);
-    await this.nthClick(PcLocators.main.homeShoppingThreeDepthButton, randomNum);
-    await this.wait(3);
-  }
-
-  /** 첫번째 필터 클릭 */
-  async clickFirstFilterButton() {
-    await this.click(PcLocators.main.firstFilterButton);
-    await this.wait(2);
+  /** 카테고리 화면을 열어 첫 1depth로 이동한다. 늦게 뜬 홈 팝업이 가리면 닫고 처음부터 다시 연다. */
+  async openFirstCategory() {
+    const modal = this.page.locator(PcLocators.main.categoryModal);
+    const link = modal.locator(PcLocators.main.categoryOneDepthLink).first();
+    let result = { name: '', id: '' };
+    await expect(async () => {
+      await this.closeModal(100);
+      await this.page.locator(PcLocators.main.categoryButton).click({ timeout: 3_000 });
+      await expect(link, '카테고리 1depth 목록이 노출되어야 한다').toBeVisible({ timeout: 5_000 });
+      const href = await link.getAttribute('href', { timeout: 1_000 });
+      const id = new URL(href!, this.page.url()).searchParams.get('ctgrCdId') ?? '';
+      expect(id, '1depth 카테고리 ID').toMatch(/^\d+$/);
+      result = { name: (await link.innerText()).trim(), id };
+      await link.click({ timeout: 3_000 });
+      await expect(this.page).toHaveURL(url => url.pathname.endsWith('/displayCategoryTemplate') && url.searchParams.get('ctgrCdId') === id, { timeout: 10_000 });
+    }).toPass({ timeout: 45_000, intervals: [500] });
+    return result;
   }
 
   /** 상품 개수 추출 */
@@ -533,40 +566,53 @@ export class MainPage extends BasePage {
     return this.extractNumber(text);
   }
 
-  /** 홈쇼핑 1·2·3depth와 전체 필터·정렬의 실제 이동·결과를 검증한다. */
+  /** 카테고리 1·2·3depth와 전체 필터·정렬의 실제 이동·결과를 검증한다. */
   async verifyCategoryAndFilter() {
-    const modal = this.page.locator(PcLocators.main.categoryModal);
-    await expect(modal).toBeVisible();
-    const depth1 = modal.locator(PcLocators.main.homeShoppingOneDepthButton);
-    await expect(depth1).toBeVisible();
-    await expect(depth1).toHaveClass(/Tab_selected/);
-    const depth1Name = (await depth1.innerText()).trim();
+    const depth1 = await this.openFirstCategory();
+    const subCategories = this.page.locator(PcLocators.main.subCategoryButton);
 
-    const depth2 = modal.locator(PcLocators.main.categoryTwoDepthButton).first();
-    await expect(depth2).toBeVisible();
+    // 1depth 화면의 하위 메뉴가 2depth이다.
+    const depth2 = subCategories.first();
+    await expect(depth2, '카테고리 2depth 목록이 노출되어야 한다').toBeVisible();
     const depth2Name = (await depth2.innerText()).trim();
-    const depth2Id = new URL((await depth2.getAttribute('href'))!, this.page.url()).searchParams.get('ctgrCdId');
-    expect(depth2Id).toMatch(/^\d+$/);
-    const interruptions = this.page.locator('[class*="Modal_open"]').filter({
-      hasNot: this.page.locator('[role="tab"][data-value="alpha"]'),
-    });
-    while (await interruptions.first().isVisible()) {
-      await interruptions.first().getByRole('button', { name: '닫기', exact: true }).click({ force: true });
-    }
     await depth2.click();
-    await expect(this.page).toHaveURL(url => url.pathname.endsWith('/displayCategoryTemplate') && url.searchParams.get('ctgrCdId') === depth2Id);
+    await expect(this.page).toHaveURL(url => url.pathname.endsWith('/categoryDetail') && url.searchParams.get('upperCtgrCdId') === depth1.id);
+    const depth2Id = new URL(this.page.url()).searchParams.get('ctgrCdId');
+    expect(depth2Id, '2depth 카테고리 ID').toMatch(/^\d+$/);
 
-    const depth3 = this.page.locator(PcLocators.main.homeShoppingThreeDepthButton).first();
-    await expect(depth3).toBeVisible();
+    // 2depth 화면의 하위 메뉴는 '전체'가 선택된 상태이며, 그다음 항목부터 3depth이다.
+    await expect(subCategories.first()).toHaveText('전체');
+    await expect(subCategories.first()).toHaveClass(/SubCategoryMenu_active/);
+    await expect(this.page.locator(PcLocators.main.categoryProducts).filter({ visible: true }).first(), '2depth 상품 목록').toBeVisible();
+    let depth2Quantity = 0;
+    await expect.poll(async () => depth2Quantity = Number(await this.extractProductQuantity()), {
+      message: '2depth 상품 수가 표시되어야 한다', timeout: 15_000,
+    }).toBeGreaterThan(0);
+    const depth3 = subCategories.nth(1);
+    await expect(depth3, '카테고리 3depth 목록이 노출되어야 한다').toBeVisible();
     const depth3Name = (await depth3.innerText()).trim();
     await depth3.click();
-    await expect(this.page).toHaveURL(url => url.pathname.endsWith('/categoryDetail') && url.searchParams.get('upperCtgrCdId') === depth2Id);
-    await expect(this.page.locator(PcLocators.main.homeShoppingThreeDepthButton).first()).toHaveText('전체');
-    await expect(this.page.locator(PcLocators.main.homeShoppingThreeDepthButton).first()).toHaveClass(/SubCategoryMenu_active/);
-    await expect.poll(async () => (await this.extractProductQuantity()) || 0, {
-      message: '필터 전 상품 목록이 로딩되어야 한다', timeout: 15_000,
-    }).toBeGreaterThan(0);
-    const beforeQuantity = await this.extractProductQuantity();
+    await expect(this.page).toHaveURL(url => url.pathname.endsWith('/categoryDetail') && url.searchParams.get('upperCtgrCdId') === depth2Id
+      && /^\d+$/.test(url.searchParams.get('ctgrCdId') ?? ''));
+    await expect(subCategories.filter({ hasText: depth3Name }).and(this.page.locator('[class*="SubCategoryMenu_active"]')),
+      '선택한 3depth가 활성화되어야 한다').toHaveText(depth3Name);
+    // 이동 직후에는 2depth의 상품 수가 남아 있으므로 3depth의 상품 수로 바뀔 때까지 기다린다.
+    let beforeQuantity = 0;
+    await expect.poll(async () => {
+      beforeQuantity = Number(await this.extractProductQuantity());
+      return beforeQuantity > 0 && beforeQuantity < depth2Quantity;
+    }, { message: `3depth 상품 수가 1개 이상, 2depth(${depth2Quantity}개) 미만이어야 한다`, timeout: 15_000 }).toBe(true);
+    let quantity = beforeQuantity;
+    // 화면이 갱신되기 전의 이전 개수를 읽지 않도록 기대 조건을 만족할 때까지 기다린다.
+    const expectQuantity = async (name: string, matches: (count: number) => boolean, expected: string) => {
+      await expect.poll(async () => {
+        const count = Number(await this.extractProductQuantity());
+        if (count > 0 && matches(count)) { quantity = count; return true; }
+        return `${count}개`;
+      }, { message: `${name} 필터 결과 상품 수: ${expected}`, timeout: 15_000 }).toBe(true);
+      quantities.push(`${name} ${quantity}개`);
+    };
+    const quantities: string[] = [];
     const products = () => this.page.locator(PcLocators.main.categoryProducts).filter({ visible: true });
     const expectProducts = async () => {
       await expect(products().first(), '필터·정렬 결과 상품').toBeVisible();
@@ -576,26 +622,51 @@ export class MainPage extends BasePage {
     await this.page.locator(PcLocators.main.firstFilterButton).click();
     await expect(this.page).toHaveURL(url => url.searchParams.get('onAirSale') === 'Y');
     await expectProducts();
+    await expectQuantity('TV쇼핑', count => count < beforeQuantity, `적용 전 ${beforeQuantity}개보다 적어야 한다`);
 
     const modalFilter = async (trigger: string, select: (modal: ReturnType<typeof this.page.locator>) => Promise<void>, parameter: string, value: RegExp) => {
       await this.page.getByRole('button', { name: trigger, exact: true }).click();
       const modal = this.page.locator(PcLocators.main.filterModal);
       await expect(modal).toBeVisible();
       await select(modal);
-      await modal.getByRole('button', { name: /개의 상품보기$/ }).click();
+      // 팝업이 안내한 결과 개수가 더 바뀌지 않을 때 적용하고, 목록의 개수와 같은지 확인한다.
+      const apply = modal.getByRole('button', { name: /개의 상품보기$/ });
+      let promised = -1;
+      await expect.poll(async () => {
+        const previous = promised;
+        promised = Number((await apply.innerText()).replace(/\D/g, ''));
+        return promised === previous;
+      }, { message: `${trigger} 필터 결과 개수 안내`, intervals: [1_000], timeout: 15_000 }).toBe(true);
+      const before = quantity;
+      expect(promised, `${trigger} 필터 결과는 적용 전(${before}개) 이하여야 한다`).toBeLessThanOrEqual(before);
+      await apply.click();
       await expect(this.page).toHaveURL(url => value.test(url.searchParams.get(parameter) ?? ''));
-      return expectProducts();
+      await expectProducts();
+      await expectQuantity(trigger, count => count === promised, `팝업이 안내한 ${promised}개와 같아야 한다`);
     };
     await modalFilter('혜택', async modal => {
       await modal.getByRole('button', { name: '무료배송', exact: true }).click();
     }, 'benefits', /is_free_shipping/);
+    // 가격 구간 버튼은 상품 구성에 따라 바뀌므로 직접입력으로 2천원~8만원을 고정 적용한다.
+    const [minPrice, maxPrice] = [2_000, 80_000];
+    const priceRange = `${minPrice.toLocaleString('ko-KR')}원 ~ ${maxPrice.toLocaleString('ko-KR')}원`;
     await modalFilter('가격', async modal => {
-      await modal.getByRole('button', { name: /4백원 ~ 7만원/, exact: true }).click();
-    }, 'filters', /btw%24400%2470000/);
+      const inputs = modal.locator('input');
+      await expect(inputs, '최소·최대 가격 입력란').toHaveCount(2);
+      await inputs.nth(0).fill(String(minPrice));
+      await inputs.nth(1).fill(String(maxPrice));
+      await modal.getByRole('button', { name: '적용', exact: true }).click();
+      await expect(modal.getByRole('button', { name: priceRange }), '입력한 가격 조건이 선택되어야 한다').toBeVisible();
+    }, 'filters', new RegExp(`btw(?:%24|\\$)${minPrice}(?:%24|\\$)${maxPrice}$`));
+    // 재검색어는 현재 목록에 있는 상품명에서 고른다.
+    const title = await this.page.locator(PcLocators.main.categoryProducts).filter({ visible: true }).first()
+      .locator(PcLocators.main.searchProductTitle).innerText();
+    const keyword: string | undefined = (title.match(/[가-힣]{2,}/g) ?? []).sort((a, b) => b.length - a.length)[0];
+    expect(keyword, `상품명에서 재검색어를 찾아야 한다: ${title}`).toBeTruthy();
     await modalFilter('결과 내 재검색', async modal => {
-      await modal.locator('input').fill('원피스');
+      await modal.locator('input').fill(keyword!);
       await modal.getByRole('button', { name: '추가', exact: true }).click();
-    }, 'oquery', /^원피스$/);
+    }, 'oquery', new RegExp(`^${keyword}$`));
 
     const sorts = [
       ['인기순', null],
@@ -605,7 +676,7 @@ export class MainPage extends BasePage {
       ['할인율 높은순', 'user_group_price_discount_rate_desc'],
       ['상품평순', 'review_score_desc'],
     ] as const;
-    for (const [name] of sorts) {
+    for (const [name, code] of sorts) {
       const sortTrigger = this.page.getByRole('button', {
         name: /^(?:인기순|신상품순|낮은 가격순|높은 가격순|할인율 높은순|상품평순)$/,
       }).filter({ visible: true }).first();
@@ -618,9 +689,10 @@ export class MainPage extends BasePage {
       await options.filter({ hasText: new RegExp(`^${name}$`) }).click();
       await expect(this.page.getByRole('button', { name, exact: true }).filter({ visible: true }).first(),
         `${name} 정렬이 선택되어야 한다`).toBeVisible();
+      if (code) await expect(this.page, `${name} 정렬이 적용되어야 한다`).toHaveURL(url => url.searchParams.get('sort') === code);
       await expectProducts();
     }
-    return { depth1Name, depth2Name, depth3Name, depth2Id, beforeQuantity, filters: ['TV쇼핑', '혜택-무료배송', '가격-400~70,000원', '결과 내 재검색-원피스'], sorts: sorts.map(([name]) => name), url: this.page.url() };
+    return { depth1Name: depth1.name, depth2Name, depth3Name, depth2Id, beforeQuantity, filters: ['TV쇼핑', '혜택-무료배송', `가격-${priceRange}`, `결과 내 재검색-${keyword}`], quantities, sorts: sorts.map(([name]) => name), url: this.page.url() };
   }
 
   /** 검색 버튼 클릭 */
@@ -991,8 +1063,7 @@ export class MainPage extends BasePage {
   /** 편성표 TV·TV+ 탭별 현재 방송 상품 상단 노출을 확인한다. */
   async verifyScheduleChannelTabs() {
     await this.goToHome();
-    await this.page.locator(PcLocators.main.onAirDisplay).locator(PcLocators.main.onAirSchedule).click();
-    await expect(this.page).toHaveURL(url => url.searchParams.get('gnbMenuId') === 'G000000002');
+    await this.openScheduleFromOnAir();
     const tabs = this.page.locator(PcLocators.main.scheduleChannelTabs);
     await expect(tabs, '편성표에 TV와 TV+ 탭이 있어야 한다').toHaveCount(2);
     const results = [];

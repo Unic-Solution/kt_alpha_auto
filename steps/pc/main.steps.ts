@@ -16,8 +16,8 @@ export class MainSteps {
     await this.mainPage.goToHome();
     const results = await this.mainPage.isAllNavItemsVisible();
 
-    for (const { index, isVisible } of results) {
-      await parameter(`nav[${index}]`, isVisible ? 'visible' : 'not visible');
+    for (const { index, name, isVisible } of results) {
+      await parameter(`nav[${index}] ${name}`, isVisible ? 'visible' : 'not visible');
     }
 
     return results.length > 0 && results.every(({ isVisible }) => isVisible);
@@ -136,12 +136,12 @@ export class MainSteps {
   /** 카테고리 및 필터 기능 확인 */
   async verifyCategory(): Promise<boolean> {
     await this.mainPage.goToHome();
-    await this.mainPage.clickCategoryButton();
     const result = await this.mainPage.verifyCategoryAndFilter();
     parameter('카테고리 경로', `${result.depth1Name} > ${result.depth2Name} > ${result.depth3Name}`);
     parameter('2depth 카테고리 ID', result.depth2Id!);
     parameter('필터 적용 전 상품 개수', `${result.beforeQuantity}`);
     parameter('검증한 필터', result.filters.join(', '));
+    parameter('필터별 상품 개수', result.quantities.join(' → '));
     parameter('검증한 정렬', result.sorts.join(', '));
     parameter('최종 정렬 URL', result.url);
     console.log('[카테고리/필터]', result);

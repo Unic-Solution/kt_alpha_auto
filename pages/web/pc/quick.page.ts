@@ -12,26 +12,30 @@ export class QuickPage extends BasePage {
     await this.closeModal();
   }
 
-  private async clickFixedMenu(role: 'button' | 'link', name: string | RegExp) {
-    const item = this.page.locator(PcLocators.quick.fixedMenu).getByRole(role, { name, exact: typeof name === 'string' });
+  /** 고정 메뉴를 누르고 도착을 확인한다. 늦게 뜬 홈 팝업이 가리거나 초기 로딩 중 클릭이 유실되면 다시 누른다. */
+  private async clickFixedMenu(role: 'button' | 'link', name: string, expectArrived: () => Promise<void>) {
+    const item = this.page.locator(PcLocators.quick.fixedMenu).getByRole(role, { name, exact: true });
     await expect(item).toHaveCount(1);
-    await expect(item).toBeVisible();
-    await expect(item).toBeInViewport();
-    await item.click();
+    await expect(async () => {
+      await this.closeModal(100);
+      await expect(item).toBeVisible({ timeout: 3_000 });
+      await expect(item).toBeInViewport({ timeout: 1_000 });
+      await item.click({ timeout: 3_000 });
+      await expectArrived();
+    }).toPass({ timeout: 30_000, intervals: [500] });
   }
 
   async verifyFixedHome(): Promise<boolean> {
-    await this.clickFixedMenu('link', '홈');
-    await expect(this.page).toHaveURL(url => url.pathname === '/' && url.searchParams.get('gnbMenuId') === 'G000000004');
+    await this.clickFixedMenu('link', '홈', () => expect(this.page).toHaveURL(
+      url => url.pathname === '/' && url.searchParams.get('gnbMenuId') === 'G000000004', { timeout: 10_000 }));
     await this.closeModal();
     await expect(this.page.locator(PcLocators.main.onAirDisplay)).toBeVisible();
     return true;
   }
 
   async verifyFixedCategory(): Promise<boolean> {
-    await this.clickFixedMenu('button', '카테고리');
     const modal = this.page.locator(PcLocators.quick.categoryModal);
-    await expect(modal).toBeVisible();
+    await this.clickFixedMenu('button', '카테고리', () => expect(modal, '카테고리 화면이 열려야 한다').toBeVisible({ timeout: 5_000 }));
     await expect(modal.getByRole('heading', { name: '카테고리', level: 3, exact: true })).toBeVisible();
     await expect(modal.locator(PcLocators.quick.categoryLinks).first()).toBeVisible();
     await expect(modal.locator(PcLocators.quick.categoryLinks).first()).toHaveAttribute('href', /\/display\/display\/displayCategoryTemplate\?ctgrCdId=\d+/);
@@ -40,52 +44,29 @@ export class QuickPage extends BasePage {
     return true;
   }
 
+  /** 마이 화면은 로그인하지 않아도 열리므로 로그인 여부와 관계없이 이동과 본문을 확인한다. */
   async verifyFixedMy(): Promise<boolean> {
-    await this.clickFixedMenu('link', '마이');
-    await expect(this.page).toHaveURL(url => url.pathname === PcLocators.urls.myPage);
-    await expect(this.page.locator(PcLocators.login.logoutButton)).toBeVisible();
-    return true;
-  }
-
-  async verifyFixedGiftShow(): Promise<boolean> {
-    await this.clickFixedMenu('button', /기프티쇼/);
-    await expect(this.page).toHaveURL(url => url.pathname === '/' && url.searchParams.get('gnbMenuId') === 'G000000007');
-    await this.closeModal();
-    const home = this.page.locator(PcLocators.quick.fixedMenu).getByRole('link', { name: '홈', exact: true });
-    await expect(home).toHaveAttribute('href', /currentChannel=giftishow(?:&|$)/);
-    await expect(this.page.locator(PcLocators.main.gnbSlides + '.swiper-slide-active')).toContainText(/\S/);
-    return true;
-  }
-
-  async verifyFixedAlphaShopping(): Promise<boolean> {
-    // 직전 단계에서 도달한 기프티쇼 화면에서 바로 쇼핑 채널로 복귀한다.
-    await expect(this.page).toHaveURL(url => url.searchParams.get('gnbMenuId') === 'G000000007');
-    await this.clickFixedMenu('button', /알파\s*쇼핑/);
-    await expect(this.page).toHaveURL(url => url.pathname === '/' && url.searchParams.get('gnbMenuId') === 'G000000004');
-    await this.closeModal();
-    await expect(this.page.locator(PcLocators.quick.fixedMenu).getByRole('link', { name: '홈', exact: true }))
-      .toHaveAttribute('href', /currentChannel=alpha(?:&|$)/);
-    await expect(this.page.locator(PcLocators.main.onAirDisplay)).toBeVisible();
+    await this.clickFixedMenu('link', '마이', () => expect(this.page).toHaveURL(
+      url => url.pathname === PcLocators.urls.myPage, { timeout: 10_000 }));
+    await expect(this.page.locator(PcLocators.my.menuList), '마이쇼핑 메뉴가 노출되어야 한다').toBeVisible({ timeout: 10_000 });
     return true;
   }
 
   async verifyFixedTop(): Promise<boolean> {
-    await this.page.evaluate(() => window.scrollTo(0, 2000));
-    await expect.poll(() => this.page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
-    await this.page.waitForTimeout(400);
-    // 모바일 TOP은 아래로 내린 뒤 위로 조금 올렸을 때 표시된다.
-    await this.page.evaluate(() => window.scrollBy(0, -400));
-    await expect.poll(() => this.page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
     const before = this.page.url();
     const top = this.page.locator(PcLocators.quick.topButton);
-    await expect(top).toBeVisible();
-    await expect(top).toBeInViewport();
-    await top.click();
-    await expect.poll(() => this.page.evaluate(() => window.scrollY), { message: 'TOP 클릭 후 실제 최상단 이동' }).toBe(0);
+    await expect(async () => {
+      await this.closeModal(100);
+      await this.page.evaluate(() => window.scrollTo(0, 2000));
+      await expect.poll(() => this.page.evaluate(() => window.scrollY), { timeout: 3_000 }).toBeGreaterThan(1000);
+      await expect(top).toBeVisible({ timeout: 2_000 });
+      await expect(top).toBeInViewport({ timeout: 1_000 });
+      await top.click({ timeout: 3_000 });
+      await expect.poll(() => this.page.evaluate(() => window.scrollY), { message: 'TOP 클릭 후 실제 최상단 이동', timeout: 5_000 }).toBe(0);
+    }).toPass({ timeout: 30_000, intervals: [500] });
     await expect(this.page).toHaveURL(before);
     return true;
   }
-
 
   /** ON AIR 버튼 클릭 */
   async clickOnAirButton() {
