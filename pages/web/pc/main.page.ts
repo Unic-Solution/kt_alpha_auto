@@ -1,4 +1,5 @@
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { CommonLocators } from '../../common/common.locators';
 import { BasePage } from '../../common/BasePage';
 import { PcLocators } from './locators';
 
@@ -951,29 +952,33 @@ export class MainPage extends BasePage {
     return { productId: product.viewedProductId, productName: product.viewedProductName, url: this.page.url() };
   }
 
-  /** 상품 상세의 묶음 배송 상품 화면을 확인하고 복귀 후 비슷한 상품 추천 구좌를 검증한다. */
-  async verifyBundleShippingAndSimilarProducts(product: { viewedProductId: string; viewedProductName: string }) {
-    await expect(this.page).toHaveURL(url => url.pathname === `/display/product/${product.viewedProductId}`);
-    const bundleButton = this.page.getByRole('button', { name: '묶음 배송 상품보기', exact: true });
-    await bundleButton.scrollIntoViewIfNeeded();
-    await expect(bundleButton).toBeVisible();
-    await bundleButton.click();
+  /** 지정한 상품 상세에서 묶음 배송 상품보기 후 뒤로가기하고, 하단 추천 구좌의 상품을 선택해 상세 이동을 검증한다. */
+  async verifyBundleShippingAndSimilarProducts(productId: string) {
+    const isProduct = (id: string) => (url: URL) => url.pathname === `/display/product/${id}`;
+    const productName = this.page.locator(PcLocators.product.productName).first();
+    await this.goToUrl(new URL(`/display/product/${productId}`, CommonLocators.urls.homePage).href);
+    await this.closeModal(500);
+    await expect(this.page, `상품코드 ${productId} 상세가 열려야 한다`).toHaveURL(isProduct(productId));
+    await expect(productName, `상품코드 ${productId} 상품명이 노출되어야 한다`).toHaveText(/\S/, { timeout: 15_000 });
+    const name = (await productName.innerText()).replace(/\s+/g, ' ').trim();
 
+    const bundleButton = this.page.getByRole('button', { name: '묶음 배송 상품보기', exact: true });
     const bundleHeading = this.page.getByRole('heading', { name: '묶음 배송 BEST 상품', exact: true, level: 3 });
+    const isBundlePage = (url: URL) => url.searchParams.get('type') === 'bundledProducts' && url.searchParams.get('prdId') === productId;
+    // 초기 로딩 중에는 클릭이 유실될 수 있어 이동할 때까지 다시 누른다.
+    await expect(async () => {
+      if (!isBundlePage(new URL(this.page.url()))) await bundleButton.click({ timeout: 5_000 });
+      await expect(this.page, '묶음 배송 상품 화면으로 이동해야 한다').toHaveURL(isBundlePage, { timeout: 5_000 });
+    }).toPass({ timeout: 30_000, intervals: [500] });
     await expect(bundleHeading, '묶음 배송 상품 화면이 노출되어야 한다').toBeVisible({ timeout: 15_000 });
-    const bundleSection = bundleHeading.locator('xpath=ancestor::div[contains(@class,"BundleProduct_topLineBox")][1]');
-    const bundleProducts = bundleSection.locator(PcLocators.main.recentlyViewedProduct);
+    const bundleProducts = bundleHeading.locator('xpath=ancestor::div[contains(@class,"BundleProduct_topLineBox")][1]')
+      .locator(PcLocators.main.searchResults);
+    await expect(bundleProducts.first(), '묶음 배송 상품이 한 개 이상 있어야 한다').toBeVisible({ timeout: 15_000 });
     const bundleProductCount = await bundleProducts.count();
-    expect(bundleProductCount, '묶음 배송 상품이 한 개 이상 있어야 한다').toBeGreaterThan(0);
-    await expect(bundleProducts.first()).toBeVisible();
-    await this.page.waitForTimeout(2_000);
 
     await this.page.goBack();
-    await expect(this.page).toHaveURL(url => url.pathname === `/display/product/${product.viewedProductId}`);
-    await expect(this.page.locator(PcLocators.product.productName), '기존 상품 상세로 돌아와야 한다')
-      .toContainText(product.viewedProductName, { timeout: 15_000 });
-    await bundleButton.scrollIntoViewIfNeeded();
-    await expect(bundleButton).toBeVisible();
+    await expect(this.page, '선택한 상품 상세로 돌아와야 한다').toHaveURL(isProduct(productId));
+    await expect(productName).toContainText(name, { timeout: 15_000 });
 
     const similarHeading = this.page.getByRole('heading', { name: '비슷한 상품을 추천해요!', exact: true, level: 3 });
     await expect(async () => {
@@ -981,16 +986,27 @@ export class MainPage extends BasePage {
         await this.page.evaluate(() => window.scrollBy(0, Math.max(window.innerHeight * 0.8, 600)));
         await this.page.waitForTimeout(300);
       }
-      await expect(similarHeading).toBeVisible({ timeout: 1_000 });
+      await expect(similarHeading, '상품 하단에 추천 구좌가 노출되어야 한다').toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 20_000, intervals: [300] });
     await similarHeading.scrollIntoViewIfNeeded();
-    const similarSection = similarHeading.locator('xpath=ancestor::div[contains(@class,"ProductSwiperList_wrap")][1]');
-    const similarProducts = similarSection.locator(PcLocators.main.recentlyViewedProduct);
+    const similarProducts = similarHeading.locator('xpath=ancestor::div[contains(@class,"ProductSwiperList_wrap")][1]')
+      .locator(PcLocators.main.searchResults);
+    const similar = similarProducts.first();
+    await expect(similar, '추천 상품이 한 개 이상 있어야 한다').toBeVisible({ timeout: 15_000 });
+    const similarImage = similar.locator('img').first();
+    await expect.poll(() => similarImage.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), {
+      message: '추천 상품 이미지가 로딩되어야 한다', timeout: 15_000,
+    }).toBe(true);
     const similarProductCount = await similarProducts.count();
-    expect(similarProductCount, '비슷한 추천 상품이 한 개 이상 있어야 한다').toBeGreaterThan(0);
-    await expect(similarProducts.first()).toBeVisible();
-    await this.page.waitForTimeout(2_000);
-    return { bundleProductCount, similarProductCount };
+    const similarProductId = await similar.getAttribute('data-product-id');
+    expect(similarProductId, '추천 상품 ID').toMatch(/^\d+$/);
+    const similarProductName = (await similar.locator(PcLocators.main.searchProductTitle).innerText()).replace(/\s+/g, ' ').trim();
+    await test.info().attach(`${productId} 추천 구좌`, { body: await this.page.screenshot(), contentType: 'image/png' });
+
+    await similar.locator(PcLocators.main.searchProduct).click();
+    await expect(this.page, '선택한 추천 상품의 상세로 이동해야 한다').toHaveURL(isProduct(similarProductId!), { timeout: 15_000 });
+    await expect(productName, '추천 상품 상세가 정상 노출되어야 한다').toContainText(similarProductName, { timeout: 15_000 });
+    return { productId, name, bundleProductCount, similarProductCount, similarProductId: similarProductId!, similarProductName };
   }
 
   /** 카테고리 상품 상세 방문 후 카테고리 메인의 개인화 추천 구좌를 확인한다. */

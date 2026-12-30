@@ -210,13 +210,16 @@ export class MainSteps {
     return true;
   }
 
-  /** 상세 > 묶음 배송 상품보기 > 뒤로가기 > 비슷한 상품 추천 구좌 확인 */
+  /** 지정 상품 상세 > 묶음 배송 상품보기 > 뒤로가기 > 하단 추천 상품 상세 이동 확인 */
   async verifyBundleShippingAndSimilarProducts(): Promise<boolean> {
-    if (!this.recentlyViewedRecommendation) await this.verifyRecentlyViewedProductDetail();
-    const result = await this.mainPage.verifyBundleShippingAndSimilarProducts(this.recentlyViewedRecommendation!);
-    parameter('묶음 배송 상품 수', String(result.bundleProductCount));
-    parameter('비슷한 추천 상품 수', String(result.similarProductCount));
-    console.log('[묶음 배송 및 비슷한 상품 추천]', result);
+    // 시트에 지정된 상품코드
+    for (const productId of ['6321404', '6323510']) {
+      const result = await this.mainPage.verifyBundleShippingAndSimilarProducts(productId);
+      parameter(`${productId} 묶음 배송 상품 수`, String(result.bundleProductCount));
+      parameter(`${productId} 추천 상품 수`, String(result.similarProductCount));
+      parameter(`${productId} 선택한 추천 상품`, `${result.similarProductId} ${result.similarProductName}`);
+      console.log('[묶음 배송 상품보기 후 추천구좌]', result);
+    }
     return true;
   }
 
