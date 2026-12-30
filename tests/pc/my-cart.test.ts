@@ -1,2 +1,2 @@
 import { defineMyTest } from './define-my-test';
-defineMyTest(56, '장바구니', steps => steps.verifyCart());
+defineMyTest(33, '장바구니', steps => steps.verifyCart());

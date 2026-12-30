@@ -4,7 +4,7 @@ import { createRun } from '../../utils/step-runner';
 
 test.use({ requiresAuth: false });
 
-test('[테스트케이스 14번] 상품상세 VOD', async ({ basePage }) => {
+test('[테스트케이스 12번] 상품상세 VOD', async ({ basePage }) => {
   const steps = new ProductSteps(basePage);
-  await createRun('PC Web', '테스트케이스 14번', basePage.getPage())('상품상세 VOD', () => steps.verifyVOD(), true);
+  await createRun('PC Web', '테스트케이스 12번', basePage.getPage())('상품상세 VOD', () => steps.verifyVOD(), true);
 });

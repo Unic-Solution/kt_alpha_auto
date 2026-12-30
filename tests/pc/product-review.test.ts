@@ -4,7 +4,7 @@ import { createRun } from '../../utils/step-runner';
 
 test.use({ requiresAuth: false });
 
-test('[테스트케이스 19번] 상품평', async ({ basePage }) => {
+test('[테스트케이스 17번] 상품평', async ({ basePage }) => {
   const steps = new ProductSteps(basePage);
-  await createRun('PC Web', '테스트케이스 19번', basePage.getPage())('상품평', () => steps.verifyProductReview(), true);
+  await createRun('PC Web', '테스트케이스 17번', basePage.getPage())('상품평', () => steps.verifyProductReview(), true);
 });

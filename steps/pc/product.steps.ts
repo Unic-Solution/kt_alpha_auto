@@ -10,7 +10,7 @@ export class ProductSteps {
     this.productPage = new ProductPage(basePage.getPage());
   }
 
-  /** 개별 실행은 현재 방송 상품을 찾고, 통합 실행은 14번에서 선택한 상품을 재사용한다. */
+  /** 개별 실행은 현재 방송 상품을 찾고, 통합 실행은 12번에서 선택한 상품을 재사용한다. */
   private async enterCurrentProduct(): Promise<string> {
     if (this.currentProduct) {
       await this.productPage.reopenProductDetail(this.currentProduct.url, this.currentProduct.name);

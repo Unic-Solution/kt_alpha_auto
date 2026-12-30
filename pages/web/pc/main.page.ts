@@ -934,7 +934,7 @@ export class MainPage extends BasePage {
     return { viewedProductId: viewedProductId!, viewedProductName };
   }
 
-  /** 83번에서 확인한 최근 본 상품 태그 카드를 클릭해 상세 화면을 확인한다. */
+  /** 41번에서 확인한 최근 본 상품 태그 카드를 클릭해 상세 화면을 확인한다. */
   async openRecentlyViewedRecommendation(product: { viewedProductId: string; viewedProductName: string }) {
     const heading = this.page.getByRole('heading', { name: '최근 본 상품과 비슷한 상품이에요', exact: true });
     await expect(heading).toBeVisible();

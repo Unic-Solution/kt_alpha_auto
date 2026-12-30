@@ -31,7 +31,7 @@ test('통합 테스트', async ({ sharedBasePage }) => {
   const { run, finish } = createSuiteRun('PC Web', '통합 테스트', sharedBasePage.getPage());
 
   await run('[테스트케이스 10번] 일반 계정 로그인 확인', () => loginSteps.verifyLocalLogin());
-  await run('[테스트케이스 12번] 상품 구매하기에서 일반 계정 로그인', () => loginSteps.verifyBuyAndLogin());
+  await run('[테스트케이스 11번] 상품 구매하기에서 일반 계정 로그인', () => loginSteps.verifyBuyAndLogin());
 
   await run('[테스트케이스 1번] GNB 메뉴별 화면 스크롤 후 메뉴 노출', () => mainSteps.verifyAllNavItems());
   await run('[테스트케이스 2번] ON AIR 현재 방송 상품 정보 노출', () => mainSteps.verifyOnAirModal());
@@ -47,37 +47,37 @@ test('통합 테스트', async ({ sharedBasePage }) => {
     await run(`[테스트케이스 ${item.number}번] ${item.name}`, () => item.run(productSteps));
   }
 
-  await run('[테스트케이스 40번] 주문 내역', () => mySteps.verifyOrderHistory());
-  await run('[테스트케이스 41번] 취소·교환·반품', () => mySteps.verifyClaimHistory());
-  await run('[테스트케이스 44번] 거래 증빙 서류', () => mySteps.verifyTaxList());
-  await run('[테스트케이스 45번] 배송지 관리', () => mySteps.verifyDeliveryAddress());
-  await run('[테스트케이스 47번] 환불 계좌 관리', () => mySteps.verifyRefundAccount());
-  await run('[테스트케이스 50번] 이용권 등록', () => mySteps.verifyTicket());
-  await run('[테스트케이스 51번] 방송 알림 설정', () => mySteps.verifyBroadcastNotification());
-  await run('[테스트케이스 52번] 간편 로그인 연결', () => mySteps.verifySimpleLogin());
-  await run('[테스트케이스 53번] 회원 정보 수정', () => mySteps.verifyModifyCustomerInfo(ENV.name, ENV.year, ENV.month, ENV.day, ENV.phoneNumber));
-  await run('[테스트케이스 54번] 혜택 관리', () => mySteps.verifyBenefit());
-  await run('[테스트케이스 55번] 회원 탈퇴', () => mySteps.verifyWithdrawal());
-  await run('[테스트케이스 56번] 장바구니', () => mySteps.verifyCart());
-  await run('[테스트케이스 57번] 좋아요', () => mySteps.verifyLike());
-  await run('[테스트케이스 58번] 상품평', () => mySteps.verifyReview());
-  await run('[테스트케이스 59번] 최근 본 상품', () => mySteps.verifyRecently());
-  await run('[테스트케이스 60번] 1:1 문의하기', () => mySteps.verifyInquiry());
-  await run('[테스트케이스 61번] 문의 내역', () => mySteps.verifyInquiryList());
-  await run('[테스트케이스 62번] 공지 사항', () => mySteps.verifyNotice());
-  await run('[테스트케이스 63번] 자주하는 질문', () => mySteps.verifyFaq());
+  await run('[테스트케이스 22번] 주문 내역', () => mySteps.verifyOrderHistory());
+  await run('[테스트케이스 23번] 취소·교환·반품', () => mySteps.verifyClaimHistory());
+  await run('[테스트케이스 24번] 거래 증빙 서류', () => mySteps.verifyTaxList());
+  await run('[테스트케이스 25번] 배송지 관리', () => mySteps.verifyDeliveryAddress());
+  await run('[테스트케이스 26번] 환불 계좌 관리', () => mySteps.verifyRefundAccount());
+  await run('[테스트케이스 27번] 이용권 등록', () => mySteps.verifyTicket());
+  await run('[테스트케이스 28번] 방송 알림 설정', () => mySteps.verifyBroadcastNotification());
+  await run('[테스트케이스 29번] 간편 로그인 연결', () => mySteps.verifySimpleLogin());
+  await run('[테스트케이스 30번] 회원 정보 수정', () => mySteps.verifyModifyCustomerInfo(ENV.name, ENV.year, ENV.month, ENV.day, ENV.phoneNumber));
+  await run('[테스트케이스 31번] 혜택 관리', () => mySteps.verifyBenefit());
+  await run('[테스트케이스 32번] 회원 탈퇴', () => mySteps.verifyWithdrawal());
+  await run('[테스트케이스 33번] 장바구니', () => mySteps.verifyCart());
+  await run('[테스트케이스 34번] 좋아요', () => mySteps.verifyLike());
+  await run('[테스트케이스 35번] 상품평', () => mySteps.verifyReview());
+  await run('[테스트케이스 36번] 최근 본 상품', () => mySteps.verifyRecently());
+  await run('[테스트케이스 37번] 1:1 문의하기', () => mySteps.verifyInquiry());
+  await run('[테스트케이스 38번] 문의 내역', () => mySteps.verifyInquiryList());
+  await run('[테스트케이스 39번] 공지 사항', () => mySteps.verifyNotice());
+  await run('[테스트케이스 40번] 자주하는 질문', () => mySteps.verifyFaq());
 
-  await run('[테스트케이스 83번] 최근 본 상품 추천 구좌', () => mainSteps.verifyRecentlyViewedProductRecommend());
-  await run('[테스트케이스 84번] 최근 본 상품 상세 이동', () => mainSteps.verifyRecentlyViewedProductDetail());
+  await run('[테스트케이스 41번] 최근 본 상품 추천 구좌', () => mainSteps.verifyRecentlyViewedProductRecommend());
+  await run('[테스트케이스 42번] 최근 본 상품 상세 이동', () => mainSteps.verifyRecentlyViewedProductDetail());
   await run('[테스트케이스 43번] 묶음 배송 상품보기 후 추천구좌', () => mainSteps.verifyBundleShippingAndSimilarProducts());
-  await run('[테스트케이스 86번] 카테고리 추천구좌', () => mainSteps.verifyCategoryRecommendationAfterProductVisit());
-  await run('[테스트케이스 87번] 검색 추천구좌', () => mainSteps.verifyPopularSearchBroadcastProducts());
-  await run('[테스트케이스 88번] 빈 장바구니 추천구좌', () => mainSteps.verifyEmptyCartPopularProducts());
-  await run('[테스트케이스 89번] 특가상품 유사 상품 추천구좌', () => mainSteps.verifySpecialPriceRecentlyViewedRecommendation());
-  await run('[테스트케이스 90번] 편성표 TV·TV+ 현재 방송 상품', () => mainSteps.verifyScheduleChannelTabs());
-  await run('[테스트케이스 91번] 혜택/기획전 페이지 이동 확인', () => mainSteps.verifyBenefitSpecialPlan());
-  await run('[테스트케이스 92번] 오늘의 혜택 기획전 이동 확인', () => mainSteps.verifyTodayBenefit());
-  await run('[테스트케이스 93번] 이달의 카드 혜택 페이지 이동 확인', () => mainSteps.verifyMonthlyCardBenefits());
-  await run('[테스트케이스 94번] 쇼핑 TIP 프로모션 페이지 이동 확인', () => mainSteps.verifyShoppingTipPromotion());
+  await run('[테스트케이스 44번] 카테고리 추천구좌', () => mainSteps.verifyCategoryRecommendationAfterProductVisit());
+  await run('[테스트케이스 45번] 검색 추천구좌', () => mainSteps.verifyPopularSearchBroadcastProducts());
+  await run('[테스트케이스 46번] 빈 장바구니 추천구좌', () => mainSteps.verifyEmptyCartPopularProducts());
+  await run('[테스트케이스 47번] 특가상품 유사 상품 추천구좌', () => mainSteps.verifySpecialPriceRecentlyViewedRecommendation());
+  await run('[테스트케이스 48번] 편성표 TV·TV+ 현재 방송 상품', () => mainSteps.verifyScheduleChannelTabs());
+  await run('[테스트케이스 49번] 혜택/기획전 페이지 이동 확인', () => mainSteps.verifyBenefitSpecialPlan());
+  await run('[테스트케이스 50번] 오늘의 혜택 기획전 이동 확인', () => mainSteps.verifyTodayBenefit());
+  await run('[테스트케이스 51번] 이달의 카드 혜택 페이지 이동 확인', () => mainSteps.verifyMonthlyCardBenefits());
+  await run('[테스트케이스 52번] 쇼핑 TIP 프로모션 페이지 이동 확인', () => mainSteps.verifyShoppingTipPromotion());
   finish();
 });

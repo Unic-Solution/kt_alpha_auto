@@ -29,7 +29,7 @@ export class ProductPage extends BasePage {
     const target = new URL(url);
     if (current.pathname !== target.pathname || current.search !== target.search) await this.goToUrl(url);
     await this.closeModal();
-    await expect(this.page.locator(PcLocators.product.productName), '14번에서 선택한 상품 상세가 로딩되어야 한다')
+    await expect(this.page.locator(PcLocators.product.productName), '12번에서 선택한 상품 상세가 로딩되어야 한다')
       .toContainText(productName, { timeout: 15_000 });
   }
 
