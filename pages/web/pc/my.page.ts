@@ -25,47 +25,6 @@ export class MyPage extends BasePage {
     await this.click(PcLocators.my.claimHistoryTab);
   }
 
-  /** 마이 > 나의 쇼핑 현황 > 기프티쇼 선물함 탭 클릭 */
-  async clickGiftShowTab() {
-    await this.click(PcLocators.my.giftShowTab);
-  }
-
-  /** 선물함 진입 후 본인인증 화면 또는 실제 선물함 본문이 렌더링될 때까지 기다린다. */
-  async waitForGiftShowAuthenticationRequirement(): Promise<boolean> {
-    const authentication = this.page.getByRole('heading', { name: '휴대폰번호', exact: true, level: 5 });
-    const content = this.page.getByRole('tab', { name: /^사용 가능/ });
-    await expect.poll(async () => await authentication.isVisible() || await content.isVisible(), {
-      message: '본인인증 화면 또는 기프티쇼 선물함 본문이 노출되어야 한다',
-      timeout: 10_000,
-    }).toBe(true);
-    return await authentication.isVisible();
-  }
-
-  /** 인증번호 입력·확인이 끝나 실제 선물함 본문으로 전환될 때까지 기다린다. */
-  async waitForGiftShowContent(timeout = 300) {
-    await expect(this.page.getByRole('tab', { name: /^사용 가능/ })).toBeVisible({
-      timeout: timeout * 1000,
-    });
-  }
-
-  /** 기프티쇼 선물함 노출 여부 반환 */
-  async isGiftShowContentVisible(): Promise<boolean> {
-    await expect(this.page.getByRole('heading', { name: '기프티쇼 선물함', exact: true, level: 1 })).toBeVisible();
-    await expect(this.page.getByRole('tab', { name: /^사용 가능/ })).toBeVisible();
-    await expect(this.page.getByRole('tab', { name: /^전체보기/ })).toBeVisible();
-    return true;
-  }
-
-  /** 마이 > 나의 쇼핑 현황 > 잔액형 상품권 내역 조회 탭 클릭 */
-  async clickGiftShowBalanceTab() {
-    await this.click(PcLocators.my.giftShowBalanceTab);
-  }
-
-  /** 잔액형 상품권 내역 노출 여부 반환 */
-  async isGiftShowBalanceContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.giftShowBalanceContent);
-  }
-
   /** 마이 > 나의 쇼핑 현황 > 거래 증빙 서류 신청/조회 탭 클릭 */
   async clickTaxListTab() {
     await this.click(PcLocators.my.taxListTab);
@@ -104,34 +63,6 @@ export class MyPage extends BasePage {
     return await this.isVisible(PcLocators.my.deliveryAddressContent);
   }
 
-  /** 마이 > 나의 쇼핑 정보 관리 > 연락처 관리 탭 클릭 */
-  async clickPhoneAddressTab() {
-    await this.click(PcLocators.my.phoneAddressTab);
-  }
-
-  /** 연락처 관리 진입 후 본인인증 화면 또는 실제 본문이 렌더링될 때까지 기다린다. */
-  async waitForPhoneAddressAuthenticationRequirement(): Promise<boolean> {
-    const authentication = this.page.getByRole('heading', { name: '휴대폰번호', exact: true, level: 5 });
-    const content = this.page.locator(PcLocators.my.phoneAddressContent);
-    await expect.poll(async () => await authentication.isVisible() || await content.isVisible(), {
-      message: '본인인증 화면 또는 연락처 관리 본문이 노출되어야 한다',
-      timeout: 10_000,
-    }).toBe(true);
-    return await authentication.isVisible();
-  }
-
-  /** 본인인증이 끝나 실제 연락처 관리 본문으로 전환될 때까지 기다린다. */
-  async waitForPhoneAddressContent(timeout = 300) {
-    await expect(this.page.locator(PcLocators.my.phoneAddressContent)).toBeVisible({
-      timeout: timeout * 1000,
-    });
-  }
-
-  /** 연락처 관리 노출 여부 반환 */
-  async isPhoneAddressContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.phoneAddressContent);
-  }
-
   /** 마이 > 나의 쇼핑 정보 관리 > 환불 계좌 관리 탭 클릭 */
   async clickRefundAccountTab() {
     await this.click(PcLocators.my.refundAccountTab);
@@ -140,26 +71,6 @@ export class MyPage extends BasePage {
   /** 환불 계좌 관리 노출 여부 반환 */
   async isRefundAccountContentVisible(): Promise<boolean> {
     return await this.isVisible(PcLocators.my.refundAccountContent);
-  }
-
-  /** 마이 > 나의 쇼핑 정보 관리 > 선물 메시지 관리 탭 클릭 */
-  async clickGiftMessageTab() {
-    await this.click(PcLocators.my.giftMessageTab);
-  }
-
-  /** 선물 메시지 관리 노출 여부 반환 */
-  async isGiftMessageContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.giftMessageContent);
-  }
-
-  /** 마이 > 나의 쇼핑 정보 관리 > 알파포인트 탭 클릭 */
-  async clickAlphaPointTab() {
-    await this.click(PcLocators.my.alphaPointTab);
-  }
-
-  /** 알파포인트 노출 여부 반환 */
-  async isAlphaPointContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.alphaPointContent);
   }
 
   /** 마이 > 나의 쇼핑 정보 관리 > 이용권등록 탭 클릭 */

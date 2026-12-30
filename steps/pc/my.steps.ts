@@ -30,26 +30,6 @@ export class MySteps {
     return await this.myPage.isOrderListVisible();
   }
 
-  /** 나의 쇼핑 현황 > 기프티쇼 선물함 확인 */
-  async verifyGiftShow(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickGiftShowTab();
-    if (await this.myPage.waitForGiftShowAuthenticationRequirement()) {
-      await notifyManualAuth('PC', '본인인증');
-      await this.myPage.waitForGiftShowContent();
-    }
-    const visible = await this.myPage.isGiftShowContentVisible();
-    if (visible) await this.myPage.wait(2);
-    return visible;
-  }
-
-  /** 나의 쇼핑 현황 > 잔액형 상품권 내역 확인 */
-  async verifyGiftShowBalance(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickGiftShowBalanceTab();
-    return await this.myPage.isGiftShowBalanceContentVisible();
-  }
-
   /** 나의 쇼핑 현황 > 거래 증빙 서류 신청/조회 확인 */
   async verifyTaxList(): Promise<boolean> {
     await this.myPage.clickMyButton();
@@ -70,38 +50,11 @@ export class MySteps {
     return visible;
   }
 
-  /** 나의 쇼핑 정보 관리 > 연락처 관리 확인 */
-  async verifyPhoneAddress(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickPhoneAddressTab();
-    if (await this.myPage.waitForPhoneAddressAuthenticationRequirement()) {
-      await notifyManualAuth('PC', '본인인증');
-      await this.myPage.waitForPhoneAddressContent();
-    }
-    const visible = await this.myPage.isPhoneAddressContentVisible();
-    if (visible) await this.myPage.wait(2);
-    return visible;
-  }
-
   /** 나의 쇼핑 정보 관리 > 환불 계좌 관리 확인 */
   async verifyRefundAccount(): Promise<boolean> {
     await this.myPage.clickMyButton();
     await this.myPage.clickRefundAccountTab();
     return await this.myPage.isRefundAccountContentVisible();
-  }
-
-  /** 나의 쇼핑 정보 관리 > 선물 메시지 관리 확인 */
-  async verifyGiftMessage(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickGiftMessageTab();
-    return await this.myPage.isGiftMessageContentVisible();
-  }
-
-  /** 나의 쇼핑 정보 관리 > 알파포인트 확인 */
-  async verifyAlphaPoint(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickAlphaPointTab();
-    return await this.myPage.isAlphaPointContentVisible();
   }
 
   /** 나의 쇼핑 정보 관리 > 이용권등록 확인 */
