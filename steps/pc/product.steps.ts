@@ -1,4 +1,6 @@
+import { expect } from '@playwright/test';
 import { BasePage } from '../../pages/common/BasePage';
+import { MainPage } from '../../pages/web/pc/main.page';
 import { ProductPage } from '../../pages/web/pc/product.page';
 import { parameter } from '../../utils/step-runner';
 
@@ -102,24 +104,54 @@ export class ProductSteps {
     return await this.productPage.isGiftOrderPage();
   }
 
-  /** 상품 > 장바구니 상품 추가 확인 */
+  /** 상품 > 장바구니 상품 추가 확인. 기존 장바구니 상품은 건드리지 않고 이번에 담은 항목만 삭제한다. */
   async verifyProductCart(): Promise<boolean> {
+    const page = this.productPage.getPage();
+    const cart = new MainPage(page);
+    const nameOf = (item: { name: string }) => item.name.replace(/\s/g, '');
+    // 가격은 방송 전환 등으로 바뀔 수 있어 보존 여부는 상품·옵션·수량으로 비교한다.
+    const summary = (items: Awaited<ReturnType<MainPage['readCartItems']>>) =>
+      items.map(({ id, name, quantity, options }) => ({ id, name, quantity, options }));
+
     await this.enterCurrentProduct();
-    const productName = await this.productPage.getProductName();
-    const clicked = await this.productPage.clickProductCart();
-    if (!clicked) {
-      await parameter('메인페이지 > 상품 > 장바구니', '장바구니 버튼 없는 케이스');
-      return true;
+    const before = await cart.getCartSnapshot();
+    // 이미 담긴 상품을 또 담으면 기존 항목의 수량이 바뀔 수 있어 담지 않고 건너뛴다.
+    const addCurrentPageProduct = async (): Promise<string | undefined> => {
+      const name = await this.productPage.getProductName();
+      const reason = before.some(item => nameOf(item).includes(name)) ? '이미 장바구니에 있는 상품'
+        : await this.productPage.clickProductCart() ? '' : '장바구니 버튼이 없는 상품';
+      if (!reason) return name;
+      console.log(`[일반상품 장바구니] ${reason}이라 다른 방송 상품으로 확인합니다: ${name}`);
+      return undefined;
+    };
+    let productName = await addCurrentPageProduct();
+    if (!productName) {
+      const tried = new URL(page.url()).pathname;
+      const candidates = (await cart.getScheduleProductIds()).filter(id => !tried.endsWith(`/${id}`)).slice(0, 10);
+      for (const id of candidates) {
+        await cart.openProductDetail(id);
+        productName = await addCurrentPageProduct();
+        if (productName) break;
+      }
     }
+    if (!productName) throw new Error('현재 방송 상품과 편성표 상품 중 장바구니에 담을 수 있는 상품을 찾지 못했습니다.');
 
     await this.productPage.clickProductCartMoveButton();
-    const cartProductName = await this.productPage.getCartProductName();
-    await this.productPage.clickCartDeleteButton();
-
-    await parameter('상품명', productName);
-    await parameter('장바구니 상품명', cartProductName);
-
-    return cartProductName.includes(productName);
+    await expect(page, '장바구니로 이동해야 한다').toHaveURL(url => url.pathname === '/custord/basket');
+    const after = await cart.readCartItems();
+    const added = after.filter(item => !before.some(existing => existing.id === item.id));
+    expect(added, '이번 실행으로 추가된 항목은 정확히 1개여야 한다').toHaveLength(1);
+    try {
+      expect(nameOf(added[0]), '담긴 상품명').toContain(productName);
+      expect(summary(after.filter(item => item.id !== added[0].id)), '담은 뒤에도 기존 장바구니 상품이 유지되어야 한다').toEqual(summary(before));
+      await parameter('상품명', productName);
+      await parameter('장바구니에 담긴 상품', added[0].name);
+    } finally {
+      await cart.deleteAddedCartItem(added[0].id);
+      expect(summary(await cart.readCartItems()), '담은 상품 삭제 후 기존 장바구니와 같아야 한다').toEqual(summary(before));
+      console.log(`[일반상품 장바구니] 담은 상품만 삭제, 기존 상품 ${before.length}개 유지`);
+    }
+    return true;
   }
 
   /** 상품 > 구매하기 주문서 이동 확인 */

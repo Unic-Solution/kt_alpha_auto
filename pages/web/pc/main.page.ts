@@ -913,8 +913,20 @@ export class MainPage extends BasePage {
     return result;
   }
 
+  /** 홈 편성표에서 상담 상품을 제외한 방송 상품의 상품코드를 순서대로 읽는다. */
+  async getScheduleProductIds(): Promise<string[]> {
+    await this.goToHome();
+    await this.openScheduleFromOnAir();
+    const products = this.page.locator(PcLocators.main.broadcasts).locator('[data-product-id]');
+    await expect(products.first(), '편성표에 방송 상품이 있어야 한다').toBeAttached({ timeout: 15_000 });
+    const ids = await products.evaluateAll(nodes => nodes
+      .filter(node => /[\d,]+\s*원/.test(node.textContent ?? '') && !/상담|렌탈/.test(node.textContent ?? ''))
+      .map(node => node.getAttribute('data-product-id') ?? ''));
+    return [...new Set(ids.filter(id => /^\d+$/.test(id)))];
+  }
+
   /** 상품코드로 상세를 열고 상품명이 표시될 때까지 기다린다. */
-  private async openProductDetail(productId: string): Promise<string> {
+  async openProductDetail(productId: string): Promise<string> {
     await this.goToUrl(new URL(`/display/product/${productId}`, CommonLocators.urls.homePage).href);
     await this.closeModal(500);
     await expect(this.page, `상품코드 ${productId} 상세가 열려야 한다`).toHaveURL(url => url.pathname === `/display/product/${productId}`);

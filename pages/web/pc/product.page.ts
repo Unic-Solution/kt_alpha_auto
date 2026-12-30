@@ -15,8 +15,15 @@ export class ProductPage extends BasePage {
     const productName = (await title.innerText()).trim();
     const href = await title.getAttribute('href');
     expect(href, '현재 방송 상품 상세 경로').toMatch(/^\/display\/product\/\d+/);
-    await title.click();
-    await expect(this.page).toHaveURL(url => url.pathname === new URL(href!, this.page.url()).pathname);
+    const isDetail = (url: URL) => url.pathname === new URL(href!, url).pathname;
+    // 늦게 뜬 홈 팝업이 링크를 가리면 닫고 다시 누른다.
+    await expect(async () => {
+      if (!isDetail(new URL(this.page.url()))) {
+        await this.closeModal(100);
+        await title.click({ timeout: 3_000 });
+      }
+      await expect(this.page, '현재 방송 상품 상세로 이동해야 한다').toHaveURL(isDetail, { timeout: 5_000 });
+    }).toPass({ timeout: 30_000, intervals: [500] });
     await this.closeModal();
     await expect(this.page.locator(PcLocators.product.productName), '현재 방송 상품 상세가 로딩되어야 한다')
       .toContainText(productName, { timeout: 15_000 });
@@ -282,15 +289,19 @@ export class ProductPage extends BasePage {
     return (await this.getText(PcLocators.product.productName)).replace(/\s/g, '');
   }
 
-  /** 상품 > 장바구니 버튼 클릭 (버튼 없으면 false 반환, 옵션 선택 포함) */
+  /** 상품 > 장바구니 담기 (옵션 선택 포함). 장바구니 버튼이 없는 상품(상담·바로구매 전용)이면 false를 반환한다. */
   async clickProductCart(): Promise<boolean> {
-    const exists = await this.isVisible(PcLocators.main.onAirCartButton);
-
-    if (!exists) return false;
-
-    await this.click(PcLocators.main.onAirCartButton);
+    const purchase = this.page.locator('main').getByRole('button', { name: /구매하기$/ })
+      .or(this.page.locator(PcLocators.main.fixedProductBuyButton).getByRole('button', { name: /구매하기$/ }))
+      .filter({ visible: true }).first();
+    if (!await purchase.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) return false;
+    const modal = await this.openPurchaseModal();
     await this.selectFirstEnabledOption();
-    await this.lastClick(PcLocators.main.onAirCartButton);
+    const cart = modal.locator(PcLocators.main.onAirCartButton);
+    await modal.getByRole('button', { name: /구매하기$/ }).last().waitFor({ state: 'visible', timeout: 10_000 });
+    if (!await cart.isVisible()) return false;
+    await cart.click();
+    await expect(this.page.getByText('장바구니에 상품이 담겼습니다.', { exact: true }), '장바구니 담기 완료 안내').toBeVisible();
     return true;
   }
 
@@ -299,19 +310,8 @@ export class ProductPage extends BasePage {
     await this.click(PcLocators.main.onAirCartMoveButton);
   }
 
-  /** 장바구니 상품 이름 추출 */
-  async getCartProductName(): Promise<string> {
-    return (await this.getText(PcLocators.main.cartProductName)).replace(/\s/g, '');
-  }
-
-  /** 장바구니 선택 삭제 버튼 클릭 (dialog 자동 수락) */
-  async clickCartDeleteButton() {
-    this.page.once('dialog', dialog => dialog.accept());
-    await this.click(PcLocators.main.cartDeleteButton);
-  }
-
-  /** 상품 > 구매하기 버튼 클릭 (옵션 선택 포함) */
-  async clickProductBuy() {
+  /** 상품 상세의 구매하기 버튼으로 구매 옵션 창을 연다. */
+  private async openPurchaseModal() {
     const modal = this.page.locator(PcLocators.main.purchaseModal);
     const fixedButton = this.page.locator(PcLocators.main.fixedProductBuyButton)
       .getByRole('button', { name: /구매하기$/ }).filter({ visible: true }).first();
@@ -324,6 +324,12 @@ export class ProductPage extends BasePage {
       }
       await expect(modal, '구매 옵션 모달이 열려야 한다').toBeVisible({ timeout: 3_000 });
     }).toPass({ timeout: 15_000, intervals: [1_000] });
+    return modal;
+  }
+
+  /** 상품 > 구매하기 버튼 클릭 (옵션 선택 포함) */
+  async clickProductBuy() {
+    const modal = await this.openPurchaseModal();
     await this.selectFirstEnabledOption();
     const confirm = modal.getByRole('button', { name: /구매하기$/ }).last();
     await expect(confirm).toBeVisible();
