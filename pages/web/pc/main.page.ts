@@ -698,7 +698,16 @@ export class MainPage extends BasePage {
 
   /** 검색 버튼 클릭 */
   async clickSearchButton() {
-    await this.click(PcLocators.main.searchButton);
+    const button = this.page.locator(PcLocators.main.searchButton).first();
+    const isSearch = (url: URL) => url.pathname.endsWith('/display/search/search');
+    // 늦게 뜬 홈 팝업이 버튼을 가리면 닫고 다시 누른다.
+    await expect(async () => {
+      if (!isSearch(new URL(this.page.url()))) {
+        await this.closeModal(100);
+        await button.click({ timeout: 3_000 });
+      }
+      await expect(this.page, '검색 화면으로 이동해야 한다').toHaveURL(isSearch, { timeout: 5_000 });
+    }).toPass({ timeout: 30_000, intervals: [500] });
   }
 
   private popularWordButtons() {
@@ -758,10 +767,12 @@ export class MainPage extends BasePage {
       const currentButton = this.popularWordButtons().nth(index);
       const word = await this.popularWord(currentButton);
       await currentButton.click();
-      await expect(this.page).toHaveURL(url => url.pathname.endsWith('/display/search/result'));
+      // 검색 결과가 아니라 기획전으로 이동하는 인기 검색어도 있어 다음 검색어로 확인한다.
+      const searched = await this.page.waitForURL(url => url.pathname.endsWith('/display/search/result'), { timeout: 10_000 })
+        .then(() => true, () => false);
       heading = this.page.getByRole('heading', { name: /방송 상품$/ }).first();
-      await heading.waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {});
-      if (await heading.isVisible()) {
+      if (searched) await heading.waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {});
+      if (searched && await heading.isVisible()) {
         popularWord = word;
         break;
       }
@@ -775,24 +786,22 @@ export class MainPage extends BasePage {
     const products = section.locator(PcLocators.main.searchResults);
     await expect(products.first(), '방송 상품 구좌에 상품이 한 개 이상 노출되어야 한다')
       .toBeVisible({ timeout: 15_000 });
-    return { popularWord, productCount: await products.count() };
+    const productCount = await products.count();
+    return { popularWord, productCount, selected: await this.selectRecommendedProduct(products, '검색 결과 방송 상품') };
   }
 
-  /** 장바구니를 비운 뒤 빈 장바구니의 인기 상품 추천 구좌를 확인한다. */
+  /** 빈 장바구니의 인기 상품 추천 구좌를 확인하고 추천 상품을 선택해 상세로 이동한다. 장바구니 상품은 삭제하지 않는다. */
   async verifyEmptyCartPopularProducts() {
     await this.goToHome();
-    await this.closeModal();
     const cartButton = this.page.locator(PcLocators.main.headerCartButton).filter({ visible: true }).first();
-    await expect(cartButton, '메인 페이지 장바구니 버튼이 노출되어야 한다').toBeVisible();
-    await cartButton.click();
-    await expect(this.page).toHaveURL(url => url.pathname === '/custord/basket');
-
-    const rows = this.page.locator(PcLocators.main.cartItems);
-    while (await rows.count()) {
-      const id = await rows.first().locator('input[type="checkbox"]').getAttribute('value');
-      expect(id, '삭제할 장바구니 행 식별자').toMatch(/^\d+$/);
-      await this.deleteAddedCartItem(id!);
-    }
+    // 늦게 뜬 홈 팝업이 버튼을 가리면 닫고 다시 누른다.
+    await expect(async () => {
+      if (new URL(this.page.url()).pathname !== '/custord/basket') {
+        await this.closeModal(100);
+        await cartButton.click({ timeout: 3_000 });
+      }
+      await expect(this.page, '장바구니로 이동해야 한다').toHaveURL(url => url.pathname === '/custord/basket', { timeout: 5_000 });
+    }).toPass({ timeout: 30_000, intervals: [500] });
     await expect(this.page.getByText(PcLocators.main.cartEmptyText, { exact: true }), '장바구니가 비어 있어야 한다')
       .toBeVisible({ timeout: 15_000 });
 
@@ -803,7 +812,8 @@ export class MainPage extends BasePage {
     const products = section.locator(PcLocators.main.searchResults);
     await expect(products.first(), '인기 상품 추천 구좌에 상품이 한 개 이상 노출되어야 한다')
       .toBeVisible({ timeout: 15_000 });
-    return { productCount: await products.count() };
+    const productCount = await products.count();
+    return { productCount, selected: await this.selectRecommendedProduct(products, '빈 장바구니 인기 상품') };
   }
 
   /** 특가 추천 상품 방문 후 해당 상품 아래에 생성되는 유사 상품 구좌를 확인한다. */

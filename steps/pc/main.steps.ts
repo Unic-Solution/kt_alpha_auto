@@ -161,21 +161,42 @@ export class MainSteps {
     return true;
   }
 
-  /** 인기 검색어 결과의 방송 상품 구좌 확인 */
+  /** 인기 검색어 결과의 방송 상품 추천 구좌 노출 및 상품 상세 이동 확인 */
   async verifyPopularSearchBroadcastProducts(): Promise<boolean> {
     const result = await this.mainPage.verifyPopularSearchBroadcastProducts();
     parameter('선택한 인기 검색어', result.popularWord);
     parameter('방송 상품 개수', `${result.productCount}`);
+    parameter('선택한 상품', `${result.selected.productId} ${result.selected.productName}`);
+    console.log('[검색 추천구좌]', result);
     return true;
   }
 
-  /** 빈 장바구니의 인기 상품 추천 구좌 확인 */
+  /**
+   * 빈 장바구니의 인기 상품 추천 구좌 노출 및 상품 상세 이동 확인.
+   * 로그인 계정의 장바구니를 비우지 않도록 로그인 정보가 없는 별도 창에서 확인한다.
+   */
   async verifyEmptyCartPopularProducts(): Promise<boolean> {
-    const result = await this.mainPage.verifyEmptyCartPopularProducts();
-    parameter('장바구니 상태', '비어 있음');
-    parameter('추천 상품 개수', `${result.productCount}`);
-    console.log('[빈 장바구니/인기 상품 추천]', result);
-    return true;
+    const page = this.mainPage.getPage();
+    const guest = await page.context().browser()!.newContext({
+      storageState: { cookies: [], origins: [] },
+      viewport: page.viewportSize(),
+    });
+    try {
+      const guestPage = await guest.newPage();
+      try {
+        const result = await new MainPage(guestPage).verifyEmptyCartPopularProducts();
+        parameter('장바구니 상태', '비어 있음 (비로그인)');
+        parameter('추천 상품 개수', `${result.productCount}`);
+        parameter('선택한 상품', `${result.selected.productId} ${result.selected.productName}`);
+        console.log('[빈 장바구니 추천구좌]', result);
+      } finally {
+        const body = await guestPage.screenshot().catch(() => undefined);
+        if (body) await test.info().attach('빈 장바구니 확인 창', { body, contentType: 'image/png' });
+      }
+      return true;
+    } finally {
+      await guest.close();
+    }
   }
 
   /** 특가상품 방문 후 메인에서 방금 본 상품과 비슷한 상품 구좌 확인 */
