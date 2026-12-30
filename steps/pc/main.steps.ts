@@ -5,7 +5,6 @@ import { parameter } from '../../utils/step-runner';
 
 export class MainSteps {
   private mainPage: MainPage;
-  private recentlyViewedRecommendation?: { viewedProductId: string; viewedProductName: string };
 
   constructor(basePage: BasePage) {
     this.mainPage = new MainPage(basePage.getPage());
@@ -189,24 +188,25 @@ export class MainSteps {
     return true;
   }
 
-  /** 최근 본 상품 추천 구좌 상품 및 상세 페이지 이동 확인 */
-  async verifyRecentlyViewedProductRecommend(): Promise<boolean> {
-    const result = await this.mainPage.verifyRecentlyViewedRecommendation();
-    this.recentlyViewedRecommendation = result;
-    parameter('최근 방문 상품 ID', result.viewedProductId);
-    parameter('최근 방문 상품명', result.viewedProductName);
-    console.log('[최근 본 상품 추천 구좌]', result);
+  /** 홈 확장 구좌 하단 > 최근 본 상품 추천 구좌 노출 및 활성 슬라이드 상품 상세 이동 확인 */
+  async verifyHomeRecommendation(): Promise<boolean> {
+    const { viewed, count, selected } = await this.mainPage.verifyHomeRecentlyViewedRecommendation();
+    parameter('최근 본 상품', `${viewed.id} ${viewed.name}`);
+    parameter('구좌 상품 수', String(count));
+    parameter('선택한 상품', `${selected.productId} ${selected.productName}`);
+    console.log('[홈 추천구좌]', { viewed, count, selected });
     return true;
   }
 
-  /** 최근 본 상품 태그 상품의 상세 페이지 이동 확인 */
-  async verifyRecentlyViewedProductDetail(): Promise<boolean> {
-    if (!this.recentlyViewedRecommendation) await this.verifyRecentlyViewedProductRecommend();
-    const result = await this.mainPage.openRecentlyViewedRecommendation(this.recentlyViewedRecommendation!);
-    parameter('상세 이동 상품 ID', result.productId);
-    parameter('상세 이동 상품명', result.productName);
-    parameter('상품 상세 URL', result.url);
-    console.log('[최근 본 상품 상세 이동]', result);
+  /** 상품상세 추천 구좌 노출 및 추천 상품 상세 이동 확인 */
+  async verifyProductDetailRecommendation(): Promise<boolean> {
+    const { product, recommended } = await this.mainPage.verifyProductDetailRecommendations();
+    parameter('확인한 상품', `${product.id} ${product.name}`);
+    for (const item of recommended) {
+      parameter(`${item.section} 추천 상품 수`, String(item.count));
+      parameter(`${item.section} 선택한 상품`, `${item.productId} ${item.productName}`);
+    }
+    console.log('[상품상세 추천구좌]', { product, recommended });
     return true;
   }
 
@@ -216,8 +216,8 @@ export class MainSteps {
     for (const productId of ['6321404', '6323510']) {
       const result = await this.mainPage.verifyBundleShippingAndSimilarProducts(productId);
       parameter(`${productId} 묶음 배송 상품 수`, String(result.bundleProductCount));
-      parameter(`${productId} 추천 상품 수`, String(result.similarProductCount));
-      parameter(`${productId} 선택한 추천 상품`, `${result.similarProductId} ${result.similarProductName}`);
+      parameter(`${productId} 추천 상품 수`, String(result.recommended.count));
+      parameter(`${productId} 선택한 추천 상품`, `${result.recommended.productId} ${result.recommended.productName}`);
       console.log('[묶음 배송 상품보기 후 추천구좌]', result);
     }
     return true;

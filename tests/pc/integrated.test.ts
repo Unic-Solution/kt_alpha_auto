@@ -67,8 +67,8 @@ test('통합 테스트', async ({ sharedBasePage }) => {
   await run('[테스트케이스 39번] 공지 사항', () => mySteps.verifyNotice());
   await run('[테스트케이스 40번] 자주하는 질문', () => mySteps.verifyFaq());
 
-  await run('[테스트케이스 41번] 최근 본 상품 추천 구좌', () => mainSteps.verifyRecentlyViewedProductRecommend());
-  await run('[테스트케이스 42번] 최근 본 상품 상세 이동', () => mainSteps.verifyRecentlyViewedProductDetail());
+  await run('[테스트케이스 41번] 홈 추천구좌', () => mainSteps.verifyHomeRecommendation());
+  await run('[테스트케이스 42번] 상품상세 추천구좌', () => mainSteps.verifyProductDetailRecommendation());
   await run('[테스트케이스 43번] 묶음 배송 상품보기 후 추천구좌', () => mainSteps.verifyBundleShippingAndSimilarProducts());
   await run('[테스트케이스 44번] 카테고리 추천구좌', () => mainSteps.verifyCategoryRecommendationAfterProductVisit());
   await run('[테스트케이스 45번] 검색 추천구좌', () => mainSteps.verifyPopularSearchBroadcastProducts());

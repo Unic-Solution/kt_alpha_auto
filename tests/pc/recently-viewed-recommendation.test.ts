@@ -2,11 +2,13 @@ import { test } from '../../fixtures/web/pc.fixture';
 import { MainSteps } from '../../steps/pc/main.steps';
 import { createRun } from '../../utils/step-runner';
 
-test('[테스트케이스 41번] 최근 본 상품 추천 구좌', async ({ basePage }) => {
+test.use({ requiresAuth: false });
+
+test('[테스트케이스 41번] 홈 추천구좌', async ({ basePage }) => {
   const steps = new MainSteps(basePage);
   await createRun('PC Web', '테스트케이스 41번', basePage.getPage())(
-    '카테고리 랭킹 1위 방문 → 오른쪽 최근 상품과 추천 구좌 태그 상품 일치 확인',
-    () => steps.verifyRecentlyViewedProductRecommend(),
+    '상품 방문 → 홈 확장 구좌 하단 추천구좌 확인 → 활성 슬라이드 상품 선택 → 상세 이동 확인',
+    () => steps.verifyHomeRecommendation(),
     true,
   );
 });
