@@ -3,6 +3,7 @@ import { existsSync } from 'fs';
 import { BasePage } from '../../pages/common/BasePage';
 import { CommonLocators } from '../../pages/common/common.locators';
 import { LoginPage } from '../../pages/web/pc/login.page';
+import { assertAccountEnv } from '../../utils/account-env';
 
 type Fixtures = { basePage: BasePage; sharedBasePage: BasePage; requiresAuth: boolean; authenticated: void };
 
@@ -21,6 +22,7 @@ export const test = base.extend<Fixtures>({
       await use();
       return;
     }
+    assertAccountEnv();
     const loginPage = new LoginPage(page);
     await loginPage.ensureLoggedIn();
     await loginPage.goToUrl(CommonLocators.urls.homePage);

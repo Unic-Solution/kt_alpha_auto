@@ -14,12 +14,6 @@ export default async function globalSetup() {
   const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
   process.env.TEST_RUN_TIMESTAMP = timestamp;
 
-  const required = ['LOGIN_ID', 'LOGIN_PW', 'NAME', 'YEAR', 'MONTH', 'DAY', 'PHONE_NUMBER'];
-  const missing = required.filter(key => !process.env[key]);
-  if (missing.length > 0) {
-    throw new Error(`필수 환경변수 누락: ${missing.join(', ')}`);
-  }
-
   const startMessageTs = await postMessage('PC 통합 테스트 시작');
   if (startMessageTs) writeFileSync('.slack-ts', startMessageTs);
 

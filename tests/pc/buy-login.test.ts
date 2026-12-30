@@ -1,8 +1,10 @@
 import { test } from '../../fixtures/web/pc.fixture';
 import { LoginSteps } from '../../steps/pc/login.steps';
 import { createRun } from '../../utils/step-runner';
+import { assertAccountEnv } from '../../utils/account-env';
 
 test.use({ requiresAuth: false });
+test.beforeAll(() => assertAccountEnv());
 
 test('[테스트케이스 12번] 상품 구매하기에서 일반 계정 로그인', async ({ sharedBasePage: basePage }) => {
   test.setTimeout(660_000);
