@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 import { BasePage } from '../../common/BasePage';
 import { PcLocators } from './locators';
 import { MainPage } from './main.page';
@@ -47,23 +47,27 @@ export class ProductPage extends BasePage {
     else await this.page.locator(PcLocators.main.onAirDisplay).scrollIntoViewIfNeeded();
   }
 
-  /** ON AIR > 비디오 재생 */
-  async playVideo() {
-    const video = this.page.locator(`main video, ${PcLocators.product.onAirVideo}`).filter({ visible: true }).first();
-    if (await video.count() && await video.evaluate(element => (element as HTMLVideoElement).paused)) {
-      await video.evaluate(element => (element as HTMLVideoElement).play());
-    }
-    await this.wait(2);
-  }
-
-  /** 비디오 재생 여부 반환 (autoplay 속성 존재 여부) */
-  async isVideoPlaying(): Promise<boolean> {
-    const video = this.page.locator(`main video, ${PcLocators.product.onAirVideo}`).filter({ visible: true }).first();
-    await video.waitFor({ state: 'visible' });
-    return await video.evaluate(element => {
+  /**
+   * 상품 상세 영상이 자동 재생되는지 확인한다.
+   * 재생을 직접 시작하지 않고, 실제 재생 시간이 늘어나는지로 판단한다.
+   */
+  async expectVideoAutoPlaying() {
+    const video = this.page.locator('main video').filter({ visible: true }).first();
+    await expect(video, '상품 상세에 영상이 노출되어야 한다').toBeVisible({ timeout: 15_000 });
+    const read = () => video.evaluate(element => {
       const media = element as HTMLVideoElement;
-      return !media.paused || media.autoplay;
+      return { paused: media.paused, time: media.currentTime };
     });
+    let result = { from: 0, to: 0 };
+    await expect(async () => {
+      const before = await read();
+      await this.wait(2);
+      const after = await read();
+      expect(after.paused, '영상이 멈춰 있지 않아야 한다').toBe(false);
+      expect(after.time - before.time, '영상 재생 시간이 늘어나야 한다').toBeGreaterThan(1);
+      result = { from: before.time, to: after.time };
+    }, '영상이 자동으로 재생되어야 한다').toPass({ timeout: 20_000, intervals: [500] });
+    return result;
   }
 
   /** 편성표 탭 클릭 */
@@ -73,40 +77,23 @@ export class ProductPage extends BasePage {
     await schedule.click();
   }
 
-  /** 방송알림 대상 상품명을 저장하고 알림 버튼 클릭 */
-  async clickAlarmButton(expectedProductName?: string): Promise<string> {
-    const normalize = (name: string) => name.replace(/\s+/g, ' ').trim();
-    const detailButton = this.page.getByRole('button', { name: /^(?:방송\s*알림|알림\s*받는\s*중)$/ })
-      .filter({ visible: true }).first();
-    await detailButton.waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {});
-    if (await detailButton.isVisible()) {
-      const productName = normalize(await this.page.locator(PcLocators.product.productName).innerText());
-      if (expectedProductName) expect(productName).toContain(normalize(expectedProductName));
-      if (!/알림\s*받는\s*중/.test(await detailButton.innerText())) await detailButton.click();
-      return productName;
-    }
-
-    const buttons = this.page.locator(PcLocators.product.alarmButton);
-    let button = buttons.last();
-    if (expectedProductName) {
-      const live = this.page.locator(PcLocators.main.liveBroadcast);
-      const matchingProduct = live.locator(PcLocators.main.liveProduct).filter({
-        has: this.page.getByRole('link', { name: expectedProductName, exact: true }),
-      });
-      await expect(matchingProduct, '현재 방송 상품이 편성표에 있어야 한다').toHaveCount(1);
-      button = matchingProduct.locator(PcLocators.product.alarmButton);
-    }
-    const item = button.locator('xpath=ancestor::*[.//a[contains(@class,"OnAirProgram_title")]][1]');
-    const productName = (await item.locator(PcLocators.main.liveProductTitle).innerText()).trim();
-    await button.click();
-    return productName;
+  /** 상품 상세의 방송알림 버튼. 등록 전에는 '방송 알림', 등록 후에는 '알림 받는 중'으로 표시된다. */
+  private broadcastNotificationButton(state: 'off' | 'on' | 'any' = 'any') {
+    const name = { off: /^방송\s*알림$/, on: /^알림\s*받는\s*중$/, any: /^(?:방송\s*알림|알림\s*받는\s*중)$/ }[state];
+    return this.page.getByRole('button', { name }).filter({ visible: true }).first();
   }
 
-  /** 신규 방송알림 등록 팝업 노출 여부 */
-  async isBroadcastNotificationModalVisible(): Promise<boolean> {
-    const heading = this.page.getByRole('heading', { name: '방송 알림 등록', exact: true });
-    await heading.waitFor({ state: 'visible', timeout: 2_000 }).catch(() => {});
-    return heading.isVisible();
+  /** 현재 상품의 방송알림이 이미 등록되어 있는지 반환 */
+  async isBroadcastNotificationRegistered(): Promise<boolean> {
+    await expect(this.broadcastNotificationButton(), '상품 상세에 방송알림 버튼이 노출되어야 한다').toBeVisible({ timeout: 15_000 });
+    return this.broadcastNotificationButton('on').isVisible();
+  }
+
+  /** 방송알림 버튼을 눌러 신청 팝업이 노출되는지 확인 */
+  async openBroadcastNotificationModal() {
+    await this.broadcastNotificationButton('off').click();
+    await expect(this.page.getByRole('heading', { name: '방송 알림 등록', exact: true }), '방송알림 신청 팝업이 노출되어야 한다')
+      .toBeVisible({ timeout: 10_000 });
   }
 
   /** 광고성 SMS 수신 동의 스위치가 있으면 활성화 */
@@ -122,10 +109,12 @@ export class ProductPage extends BasePage {
 
   /** 상품 알림만 검증하도록 함께 알림등록을 해제 */
   async disableTogetherNotification() {
-    const checkbox = this.page.getByRole('checkbox', { name: '함께 알림등록', exact: true });
-    if (!await checkbox.count() || !await checkbox.isChecked()) return;
-    await checkbox.locator('xpath=..').click();
-    await expect(checkbox).not.toBeChecked();
+    // 함께 방송하는 상품이 여러 개면 스위치도 여러 개다.
+    for (const checkbox of await this.page.getByRole('checkbox', { name: '함께 알림등록', exact: true }).all()) {
+      if (!await checkbox.isChecked()) continue;
+      await checkbox.locator('xpath=..').click();
+      await expect(checkbox).not.toBeChecked();
+    }
   }
 
   /** 방송 알림 등록하기 버튼 클릭 */
@@ -133,48 +122,26 @@ export class ProductPage extends BasePage {
     await this.click(PcLocators.product.broadcastNotificationRegisterButton);
   }
 
-  /** 방송알림 등록 결과 안내가 있으면 확인 */
-  async confirmBroadcastNotificationIfVisible() {
-    const confirm = this.page.getByText('확인', { exact: true }).filter({ visible: true }).last();
-    await confirm.waitFor({ state: 'visible', timeout: 3_000 }).catch(() => {});
-    if (await confirm.isVisible()) await confirm.click();
+  /** 등록 완료 안내를 확인하고 내 방송알림 목록에 해당 상품이 있는지 확인 */
+  async expectBroadcastNotificationRegistered(productName: string) {
+    await expect(this.page.getByText('방송알림이 등록 되었습니다.').filter({ visible: true }).first(), '방송알림 등록 완료 안내')
+      .toBeVisible({ timeout: 10_000 });
+    await this.page.locator(PcLocators.product.myBroadcastNotificationButton).filter({ visible: true }).first().click();
+    await expect(this.page, '내 방송알림 목록으로 이동해야 한다').toHaveURL(
+      url => url.pathname === '/custord/mypage/auth/getBroadcastNotificationList', { timeout: 15_000 });
+    const normalize = (name: string) => name.replace(/\s/g, '');
+    const titles = this.page.locator('main [class*="GetBroadcastNotificationList_title"]');
+    await expect.poll(async () => (await titles.allTextContents()).map(normalize), {
+      timeout: 15_000, message: `방송알림 목록에 등록한 상품이 있어야 한다: ${productName}`,
+    }).toContainEqual(expect.stringContaining(normalize(productName)));
   }
 
-  /** 방송 알림 등록 후 내 방송알림보기 버튼 클릭 */
-  async clickMyBroadcastNotificationButton() {
-    const button = this.page.locator(PcLocators.product.myBroadcastNotificationButton);
-    if (await button.isVisible()) {
-      await button.click();
-      return;
-    }
-    await this.goToUrl(new URL(PcLocators.urls.myPage, this.page.url()).href);
-    const link = this.page.getByRole('link', { name: '방송 알림 설정', exact: true });
-    const heading = this.page.getByRole('heading', { name: '방송알림', exact: true, level: 1 });
-    await expect(async () => {
-      if (!await heading.isVisible()) await link.click();
-      await expect(heading).toBeVisible({ timeout: 3_000 });
-    }).toPass({ timeout: 15_000, intervals: [1_000] });
-  }
-
-  /** 현재 방송알림 목록의 상품명 스냅샷 */
-  async getBroadcastNotificationNames(): Promise<string[]> {
-    return await this.page.locator('main [class*="GetBroadcastNotificationList_title"]').allTextContents();
-  }
-
-  /** 방송알림을 전체 해제하고 목록이 비었는지 확인 */
-  async removeAllBroadcastNotifications() {
-    const items = this.page.locator('main [class*="GetBroadcastNotificationList_item"]');
-    await this.page.getByRole('button', { name: '전체 알림 해제', exact: true }).click();
-
-    const confirm = this.page.getByRole('button', { name: /^(?:확인|해제)$/, exact: true })
-      .filter({ visible: true }).last();
-    await confirm.waitFor({ state: 'visible', timeout: 1_500 }).catch(() => {});
-    if (await confirm.isVisible()) await confirm.click();
-
-    await expect(items, '전체 해제 후 방송알림 목록이 비어야 한다').toHaveCount(0, {
-      timeout: 10_000,
-    });
-    await expect(this.page.getByText('등록된 방송 알림 내역이 없습니다.', { exact: true })).toBeVisible();
+  /** 상품 상세에서 현재 상품의 방송알림만 해제한다. 다른 방송알림은 변경하지 않는다. */
+  async removeBroadcastNotification() {
+    await this.broadcastNotificationButton('on').click({ timeout: 15_000 });
+    await expect(this.page.getByText('방송알림을 해제하시겠습니까?').filter({ visible: true }).first()).toBeVisible();
+    await this.page.getByRole('button', { name: '알림 취소', exact: true }).filter({ visible: true }).first().click();
+    await expect(this.broadcastNotificationButton('off'), '방송알림이 해제되어야 한다').toBeVisible({ timeout: 10_000 });
   }
 
   /** MD's Pick 상품 영역으로 스크롤 */
@@ -189,16 +156,19 @@ export class ProductPage extends BasePage {
     await this.click(PcLocators.product.mdsPickProduct, true);
   }
 
-  /** 상품 > 좋아요(하트) 버튼 클릭 */
-  async clickProductLikeButton() {
+  /** 현재 상품이 좋아요 상태인지 반환 */
+  async isProductLiked(): Promise<boolean> {
     const button = this.page.locator(PcLocators.product.productLikeButton);
-    await expect(button).toBeVisible();
-    if ((await button.textContent())?.includes('좋아요 취소')) {
-      await button.click();
-      await expect(button).toContainText('좋아요 추가');
-    }
+    await expect(button, '상품 상세에 좋아요 버튼이 노출되어야 한다').toContainText(/좋아요 (?:추가|취소)/, { timeout: 15_000 });
+    return ((await button.textContent()) ?? '').includes('좋아요 취소');
+  }
+
+  /** 현재 상품의 좋아요 상태를 지정한 값으로 맞춘다. */
+  async setProductLiked(liked: boolean) {
+    if (await this.isProductLiked() === liked) return;
+    const button = this.page.locator(PcLocators.product.productLikeButton);
     await button.click();
-    await expect(button).toContainText('좋아요 취소');
+    await expect(button, liked ? '좋아요가 추가되어야 한다' : '좋아요가 취소되어야 한다').toContainText(liked ? '좋아요 취소' : '좋아요 추가');
   }
 
   /** 마이페이지 > 좋아요 탭으로 이동 */
@@ -219,44 +189,56 @@ export class ProductPage extends BasePage {
     await expect(product, '좋아요 취소 후 해당 상품이 목록에서 사라져야 한다').toBeHidden({ timeout: 5_000 });
   }
 
-  /** 상품 > 상세정보 탭 클릭 */
-  async clickProductDetailInfoTab() {
-    await this.click(PcLocators.product.productDetailInfoTab);
+  /** 상품 상세의 탭을 눌러 선택되었는지 확인하고 해당 영역을 반환 */
+  private async openProductTab(tabId: 'detailInfo' | 'purchaseInfo' | 'review' | 'qna', content: string): Promise<Locator> {
+    const tab = this.page.locator(PcLocators.product.productTabs).locator(`[data-value="${tabId}"]`).first();
+    const section = this.page.locator(content).first();
+    await expect(async () => {
+      await tab.click({ timeout: 3_000 });
+      await expect(tab, '선택한 탭이 활성화되어야 한다').toHaveClass(/Tab_selected/, { timeout: 2_000 });
+      await expect(section, '선택한 탭의 내용이 노출되어야 한다').toBeVisible({ timeout: 5_000 });
+    }).toPass({ timeout: 20_000, intervals: [500] });
+    return section;
   }
 
-  /** 상품 > 상세정보 노출 여부 반환 */
-  async isProductDetailInfoVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.product.productDetailInfo);
+  /** 상품 > 상세정보 탭: 상세 이미지가 실제로 표시되는지 확인하고 이미지 개수를 반환 */
+  async expectProductDetailInfo(): Promise<number> {
+    const section = await this.openProductTab('detailInfo', PcLocators.product.productDetailInfo);
+    const images = section.locator('img');
+    await expect.poll(() => images.evaluateAll(nodes => nodes.filter(node => {
+      const image = node as HTMLImageElement;
+      return image.complete && image.naturalWidth > 100 && image.getBoundingClientRect().height > 100;
+    }).length), { timeout: 20_000, message: '상세정보 이미지가 표시되어야 한다' }).toBeGreaterThan(0);
+    return images.count();
   }
 
-  /** 상품 > 구매정보 탭 클릭 */
-  async clickProductBuyInfoTab() {
-    await this.click(PcLocators.product.productBuyInfoTab);
+  /** 상품 > 구매정보 탭: 현재 상품의 상품코드와 배송·교환/반품 정보가 표시되는지 확인 */
+  async expectProductBuyInfo(productId: string) {
+    const section = await this.openProductTab('purchaseInfo', PcLocators.product.productBuyInfo);
+    await expect(section, '현재 상품의 상품코드가 표시되어야 한다').toContainText(new RegExp(`상품코드\\s*${productId}`), { timeout: 15_000 });
+    await expect(section).toContainText('배송 정보');
+    await expect(section).toContainText('교환/반품 정보');
   }
 
-  /** 상품 > 구매정보 노출 여부 반환 */
-  async isProductBuyInfoVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.product.productBuyInfo);
+  /** 상품 > 상품평 탭: 첫 상품평 내용을 반환. 노출되는 상품평이 없으면 undefined */
+  async readFirstProductReview(): Promise<string | undefined> {
+    const section = await this.openProductTab('review', PcLocators.product.productReview);
+    return this.readFirstPost(section, PcLocators.product.productReviewItem, /등록된 상품평이 없습니다|노출하지 않습니다/);
   }
 
-  /** 상품 > 상품평 탭 클릭 */
-  async clickProductReviewTab() {
-    await this.click(PcLocators.product.productReviewTab);
+  /** 상품 > 상품문의 탭: 첫 상품문의 내용을 반환. 등록된 문의가 없거나 식품·의료기기처럼 문의를 노출하지 않는 상품이면 undefined */
+  async readFirstProductQna(): Promise<string | undefined> {
+    const section = await this.openProductTab('qna', PcLocators.product.productQna);
+    return this.readFirstPost(section, PcLocators.product.productQnaItem, /등록된 상품문의가 없습니다|노출하지 않습니다/);
   }
 
-  /** 상품 > 상품평 노출 여부 반환 */
-  async isProductReviewVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.product.productReview);
-  }
-
-  /** 상품 > 상품문의 탭 클릭 */
-  async clickProductQnaTab() {
-    await this.click(PcLocators.product.productQnaTab);
-  }
-
-  /** 상품 > 상품문의 노출 여부 반환 */
-  async isProductQnaVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.product.productQna);
+  private async readFirstPost(section: Locator, itemSelector: string, emptyText: RegExp): Promise<string | undefined> {
+    const first = section.locator(itemSelector).filter({ hasText: /\d{4}[.-]\d{2}[.-]\d{2}/ }).first();
+    const empty = section.getByText(emptyText).first();
+    await expect(first.or(empty).first(), '등록된 글 또는 없음 안내가 표시되어야 한다').toBeVisible({ timeout: 15_000 });
+    if (!await first.isVisible()) return undefined;
+    await first.scrollIntoViewIfNeeded();
+    return (await first.innerText()).replace(/\s+/g, ' ').trim();
   }
 
   /** 옵션 선택 (중첩 옵션박스 대응) */

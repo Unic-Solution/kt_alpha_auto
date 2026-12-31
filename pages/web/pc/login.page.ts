@@ -12,6 +12,9 @@ export class LoginPage extends BasePage {
     await this.goToUrl(new URL(PcLocators.urls.myPage, CommonLocators.urls.homePage).href);
     await this.closeModal();
     const logout = this.page.locator(PcLocators.login.logoutButton).filter({ visible: true }).first();
+    const login = this.page.locator(PcLocators.login.loginButton).filter({ visible: true }).first();
+    // 버튼이 뜨기 전에 비로그인으로 판단하지 않도록 로그인·로그아웃 버튼 중 하나를 기다린다.
+    await expect(login.or(logout).first(), '로그인 상태 확인').toBeVisible({ timeout: 20_000 });
     if (!await logout.isVisible()) return false;
     await Promise.all([
       this.page.waitForURL(url => url.pathname === '/'),

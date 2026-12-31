@@ -3,7 +3,8 @@ import { LoginSteps } from '../../steps/pc/login.steps';
 import { createRun } from '../../utils/step-runner';
 import { assertAccountEnv } from '../../utils/account-env';
 
-test.use({ requiresAuth: false });
+// 저장된 로그인 세션을 쓰지 않고 비로그인 상태로 시작한다. (기존 auth.json 세션은 로그아웃하지 않는다)
+test.use({ requiresAuth: false, storageState: { cookies: [], origins: [] } });
 test.beforeAll(() => assertAccountEnv());
 
 test('[테스트케이스 11번] 상품 구매하기에서 일반 계정 로그인', async ({ sharedBasePage: basePage }) => {

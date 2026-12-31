@@ -1,5 +1,6 @@
 import { BasePage } from '../../pages/common/BasePage';
 import { LoginPage } from '../../pages/web/pc/login.page';
+import { parameter } from '../../utils/step-runner';
 
 export class LoginSteps {
   private loginPage: LoginPage;
@@ -19,6 +20,8 @@ export class LoginSteps {
     await this.loginPage.ensureLoggedOut();
     await this.loginPage.goToHome();
     await this.loginPage.clickProduct();
+    await this.loginPage.getPage().waitForURL(url => /\/display\/product\/\d+/.test(url.pathname));
+    parameter('선택한 상품', new URL(this.loginPage.getCurrentURL()).pathname);
     await this.loginPage.clickProductBuyForLogin();
     await this.loginPage.completeProductPurchaseLogin();
     return await this.loginPage.isBuyOrderPage();
