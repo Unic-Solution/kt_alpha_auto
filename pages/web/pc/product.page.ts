@@ -254,16 +254,38 @@ export class ProductPage extends BasePage {
     await new MainPage(this.page).selectFreeGiftIfNeeded();
   }
 
-  /** 상품 > 선물하기 버튼 클릭 (옵션 선택 포함) */
-  async clickProductGift() {
-    await this.click(PcLocators.main.onAirGiftButton);
+  /** 구매 창을 열고 옵션을 선택한다. 구매하기 버튼이 없는 상품(상담·렌탈 등)이면 undefined를 반환한다. */
+  private async openPurchaseOptions(): Promise<Locator | undefined> {
+    const purchase = this.page.locator('main').getByRole('button', { name: /구매하기$/ })
+      .or(this.page.locator(PcLocators.main.fixedProductBuyButton).getByRole('button', { name: /구매하기$/ }))
+      .filter({ visible: true }).first();
+    if (!await purchase.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) return undefined;
+    const modal = await this.openPurchaseModal();
     await this.selectFirstEnabledOption();
-    await this.lastClick(PcLocators.main.onAirGiftButton);
+    await modal.getByRole('button', { name: /구매하기$/ }).last().waitFor({ state: 'visible', timeout: 10_000 });
+    return modal;
   }
 
-  /** 선물하기 주문서 페이지 URL 확인 */
-  async isGiftOrderPage(): Promise<boolean> {
-    return this.urlContains(PcLocators.urls.onAirGiftOrder);
+  /** 상품 > 선물하기 버튼 클릭 (옵션 선택 포함). 선물하기 버튼이 없는 상품이면 false를 반환한다. */
+  async clickProductGift(): Promise<boolean> {
+    const modal = await this.openPurchaseOptions();
+    if (!modal || !await modal.getByRole('button', { name: '선물', exact: true }).isVisible()) return false;
+    await new MainPage(this.page).clickOnAirGiftButton();
+    return true;
+  }
+
+  /** 선물하기 주문서 본문과 선택한 상품 확인 */
+  async expectGiftOrderPage(productName: string) {
+    await new MainPage(this.page).isGiftOrderPage();
+    await this.expectOrderProduct(this.page.locator('main'), productName);
+  }
+
+  /** 주문서에 선택한 상품명이 표시되는지 공백을 무시하고 확인 */
+  private async expectOrderProduct(area: Locator, productName: string) {
+    const normalize = (text: string) => text.replace(/\s/g, '');
+    await expect.poll(async () => normalize(await area.innerText()), {
+      timeout: 15_000, message: `주문서에 선택한 상품이 표시되어야 한다: ${productName}`,
+    }).toContain(normalize(productName));
   }
 
   /** 상품 이름 추출 */
@@ -273,14 +295,9 @@ export class ProductPage extends BasePage {
 
   /** 상품 > 장바구니 담기 (옵션 선택 포함). 장바구니 버튼이 없는 상품(상담·바로구매 전용)이면 false를 반환한다. */
   async clickProductCart(): Promise<boolean> {
-    const purchase = this.page.locator('main').getByRole('button', { name: /구매하기$/ })
-      .or(this.page.locator(PcLocators.main.fixedProductBuyButton).getByRole('button', { name: /구매하기$/ }))
-      .filter({ visible: true }).first();
-    if (!await purchase.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false)) return false;
-    const modal = await this.openPurchaseModal();
-    await this.selectFirstEnabledOption();
+    const modal = await this.openPurchaseOptions();
+    if (!modal) return false;
     const cart = modal.locator(PcLocators.main.onAirCartButton);
-    await modal.getByRole('button', { name: /구매하기$/ }).last().waitFor({ state: 'visible', timeout: 10_000 });
     if (!await cart.isVisible()) return false;
     await cart.click();
     await expect(this.page.getByText('장바구니에 상품이 담겼습니다.', { exact: true }), '장바구니 담기 완료 안내').toBeVisible();
@@ -309,21 +326,20 @@ export class ProductPage extends BasePage {
     return modal;
   }
 
-  /** 상품 > 구매하기 버튼 클릭 (옵션 선택 포함) */
-  async clickProductBuy() {
-    const modal = await this.openPurchaseModal();
-    await this.selectFirstEnabledOption();
+  /** 상품 > 구매하기 버튼 클릭 (옵션 선택 포함). 구매하기 버튼이 없는 상품이면 false를 반환한다. */
+  async clickProductBuy(): Promise<boolean> {
+    const modal = await this.openPurchaseOptions();
+    if (!modal) return false;
     const confirm = modal.getByRole('button', { name: /구매하기$/ }).last();
-    await expect(confirm).toBeVisible();
     await expect(confirm).toBeEnabled();
     await confirm.click();
     await this.page.waitForURL(url => url.pathname === '/' + PcLocators.urls.onAirBuyOrder, { timeout: 20_000, waitUntil: 'domcontentloaded' });
+    return true;
   }
 
-  /** 구매하기 주문서 페이지 URL 확인 */
-  async isBuyOrderPage(): Promise<boolean> {
-    const loaded = await new MainPage(this.page).isBuyOrderPage();
-    await this.wait(2);
-    return loaded;
+  /** 구매하기 주문서 본문과 선택한 상품 확인. 결제는 하지 않는다. */
+  async expectBuyOrderPage(productName: string) {
+    await new MainPage(this.page).isBuyOrderPage();
+    await this.expectOrderProduct(this.page.locator('main').locator(PcLocators.main.orderItems).first(), productName);
   }
 }

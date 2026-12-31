@@ -120,26 +120,31 @@ export class ProductSteps {
     return true;
   }
 
-  /** 현재 방송 상품에 노출되는 글이 없으면 편성표의 다른 방송 상품에서 확인한다. */
-  private async verifyRegisteredPost(label: string, read: () => Promise<string | undefined>): Promise<boolean> {
+  /** 현재 방송 상품에서 확인할 수 없으면(attempt가 false) 편성표의 다른 방송 상품으로 확인한다. */
+  private async runOnBroadcastProduct(label: string, unavailable: string, attempt: () => Promise<boolean>) {
     let productName = await this.enterCurrentProduct();
     let productId = this.currentProductId();
-    let post = await read();
-    if (!post) {
+    let done = await attempt();
+    if (!done) {
       const main = new MainPage(this.productPage.getPage());
       const currentId = productId;
       const candidates = (await main.getScheduleProductIds()).filter(id => id !== currentId).slice(0, 15);
       for (const id of candidates) {
-        console.log(`[${label}] 노출되는 글이 없는 상품이라 다른 방송 상품으로 확인합니다: ${productName}`);
+        console.log(`[${label}] ${unavailable} 상품이라 다른 방송 상품으로 확인합니다: ${productName}`);
         productName = await main.openProductDetail(id);
         productId = id;
-        post = await read();
-        if (post) break;
+        done = await attempt();
+        if (done) break;
       }
     }
-    if (!post) throw new Error(`현재 방송 상품과 편성표 상품에서 노출되는 글을 찾지 못했습니다: ${label}`);
+    if (!done) throw new Error(`[${label}] 현재 방송 상품과 편성표 상품이 모두 ${unavailable} 상품이라 확인하지 못했습니다.`);
     await parameter('확인한 상품', `${productId} ${productName}`);
-    console.log(`[${label}] 노출 확인: ${productId} ${productName}`);
+    return { productId, productName };
+  }
+
+  private async verifyRegisteredPost(label: string, read: () => Promise<string | undefined>): Promise<boolean> {
+    const product = await this.runOnBroadcastProduct(label, '노출되는 글이 없는', async () => Boolean(await read()));
+    console.log(`[${label}] 노출 확인: ${product.productId} ${product.productName}`);
     return true;
   }
 
@@ -153,11 +158,12 @@ export class ProductSteps {
     return this.verifyRegisteredPost('상품문의', () => this.productPage.readFirstProductQna());
   }
 
-  /** 상품 > 선물하기 주문서 이동 확인 */
+  /** 상품 > 선물하기 주문서 이동 및 선택한 상품 확인 */
   async verifyProductGift(): Promise<boolean> {
-    await this.enterCurrentProduct();
-    await this.productPage.clickProductGift();
-    return await this.productPage.isGiftOrderPage();
+    const product = await this.runOnBroadcastProduct('선물하기', '선물하기 버튼이 없는', () => this.productPage.clickProductGift());
+    await this.productPage.expectGiftOrderPage(product.productName);
+    console.log(`[선물하기] 주문서 이동 확인: ${product.productId} ${product.productName}`);
+    return true;
   }
 
   /** 상품 > 장바구니 상품 추가 확인. 기존 장바구니 상품은 건드리지 않고 이번에 담은 항목만 삭제한다. */
@@ -210,10 +216,11 @@ export class ProductSteps {
     return true;
   }
 
-  /** 상품 > 구매하기 주문서 이동 확인 */
+  /** 상품 > 구매하기 주문서 이동 및 선택한 상품 확인. 결제는 하지 않는다. */
   async verifyProductBuy(): Promise<boolean> {
-    await this.enterCurrentProduct();
-    await this.productPage.clickProductBuy();
-    return await this.productPage.isBuyOrderPage();
+    const product = await this.runOnBroadcastProduct('구매하기', '구매하기 버튼이 없는', () => this.productPage.clickProductBuy());
+    await this.productPage.expectBuyOrderPage(product.productName);
+    console.log(`[구매하기] 주문서 이동 확인: ${product.productId} ${product.productName}`);
+    return true;
   }
 }
