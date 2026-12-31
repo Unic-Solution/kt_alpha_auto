@@ -16,6 +16,14 @@ const MY_MENUS = {
   modifyCustomerInfo: { name: '회원 정보 수정', path: '/custord/mypage/auth/modifyCustInfo' },
   benefit: { name: '혜택 관리', path: '/custord/mypage/auth/benefitsMgmt' },
   withdrawal: { name: '회원 탈퇴', path: '/custord/customer/auth/withdrawal' },
+  cart: { name: '장바구니', path: '/custord/basket' },
+  like: { name: '좋아요', path: '/display/shoppingHistory/product' },
+  review: { name: '상품평', path: '/custord/mypage/auth/goodsAssessmentList' },
+  recently: { name: '최근 본 상품', path: '/display/shoppingHistory/product' },
+  inquiry: { name: '1:1 문의하기', path: '/custord/mypage/auth/personalInquiryForm' },
+  inquiryList: { name: '문의 내역', path: '/custord/mypage/auth/getPersonalInquiryList' },
+  notice: { name: '공지 사항', path: '/custord/customerCenter/getNoticeList' },
+  faq: { name: '자주하는 질문', path: '/custord/customerCenter/getFaqList' },
 } as const;
 
 /** 본문 영역으로 노출을 확인하는 마이쇼핑 화면 */
@@ -155,83 +163,110 @@ export class MyPage extends BasePage {
       && await this.isVisible(PcLocators.my.withdrawalSubmitButton);
   }
 
-  /** 마이 > 나의 쇼핑 정보 관리 > 장바구니 탭 클릭 */
-  async clickCartTab() {
-    await this.click(PcLocators.my.cartTab);
+  private async expectTitle(name: string) {
+    await expect(this.page.getByRole('heading', { name, exact: true, level: 1 }), `[${name}] 제목이 노출되어야 한다`).toBeVisible({ timeout: 15_000 });
   }
 
-  /** 장바구니 노출 여부 반환 */
-  async isCartContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.cartContent);
+  private tab(name: string | RegExp) {
+    return this.page.locator('main').getByRole('tab', { name }).first();
   }
 
-  /** 마이 > 나의 쇼핑 정보 관리 > 좋아요 탭 클릭 */
-  async clickLikeTab() {
-    await this.click(PcLocators.my.likeTab);
+  /** 탭을 눌러 선택되었는지 확인한다. */
+  private async selectTab(name: string | RegExp) {
+    const tab = this.tab(name);
+    await expect(async () => {
+      await tab.click({ timeout: 3_000 });
+      await expect(tab, '선택한 탭이 활성화되어야 한다').toHaveClass(/Tab_selected/, { timeout: 2_000 });
+    }).toPass({ timeout: 15_000, intervals: [500] });
   }
 
-  /** 좋아요 노출 여부 반환 */
-  async isLikeContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.likeContent);
+  /** 쇼핑 히스토리 > 좋아요 화면 확인. 좋아요한 상품 개수를 반환한다. */
+  async expectLikeContent(): Promise<number> {
+    await this.expectTitle('쇼핑 히스토리');
+    await expect(this.tab('좋아요'), '좋아요 탭이 선택되어야 한다').toHaveClass(/Tab_selected/);
+    const content = this.page.locator(PcLocators.my.likeContent);
+    await expect(content.or(this.page.locator('main').locator(PcLocators.my.noData)).first(), '좋아요 화면이 노출되어야 한다')
+      .toBeVisible({ timeout: 15_000 });
+    return content.locator('[data-product-id]').count();
   }
 
-  /** 마이 > 나의 쇼핑 정보 관리 > 상품평 탭 클릭 */
-  async clickReviewTab() {
-    await this.click(PcLocators.my.reviewTab);
+  /** 등록가능·등록 완료 상품평 탭을 각각 확인한다. 탭에 표시된 개수가 있으면 상품도 노출되어야 한다. */
+  async expectReviewContent(): Promise<{ available: number; complete: number }> {
+    await this.expectTitle('상품평 쓰기');
+    const check = async (name: RegExp, item: string) => {
+      await this.selectTab(name);
+      const label = await this.tab(name).innerText();
+      expect(label, '상품평 탭에 개수가 표시되어야 한다').toMatch(/\(\d+\)/);
+      const count = Number(label.match(/\((\d+)\)/)![1]);
+      if (!count) return count;
+      const first = this.page.locator(item).first();
+      // 등록 완료 상품평은 기본으로 최근 3개월만 보여 주므로 없으면 전체 기간으로 확인한다.
+      const all = this.page.locator('[class*="GiftShowReviewComplete_term"]').getByText('전체', { exact: true }).first();
+      await first.waitFor({ state: 'visible', timeout: 7_000 }).catch(() => {});
+      if (!await first.isVisible() && await all.isVisible()) await all.click();
+      await expect(first, `[${label}] 탭에 상품이 노출되어야 한다`).toBeVisible({ timeout: 10_000 });
+      return count;
+    };
+    return {
+      available: await check(/^등록\s*가능 상품평/, PcLocators.my.reviewAvailableItem),
+      complete: await check(/^등록\s*완료 상품평/, PcLocators.my.reviewCompleteItem),
+    };
   }
 
-  /** 상품평 노출 여부 반환 */
-  async isReviewContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.reviewContent);
+  /** 최근 본 상품이 날짜별로 묶여 노출되고, 방금 본 상품이 '오늘'에 있는지 확인한다. 날짜 목록을 반환한다. */
+  async expectRecentlyContent(viewedProductId: string): Promise<string[]> {
+    await this.expectTitle('쇼핑 히스토리');
+    await expect(this.tab('최근 본 상품'), '최근 본 상품 탭이 선택되어야 한다').toHaveClass(/Tab_selected/);
+    const groups = this.page.locator(PcLocators.my.recentlyGroup);
+    const today = groups.filter({ has: this.page.locator(PcLocators.my.recentlyDayLabel).getByText('오늘', { exact: true }) });
+    await expect(today.locator(`[data-product-id="${viewedProductId}"]`).first(), "방금 본 상품이 '오늘'에 노출되어야 한다")
+      .toBeVisible({ timeout: 15_000 });
+    const days: string[] = [];
+    for (const group of await groups.all()) {
+      const day = (await group.locator(PcLocators.my.recentlyDayLabel).first().innerText()).trim();
+      expect(day, '날짜가 표시되어야 한다').not.toBe('');
+      expect(await group.locator('[data-product-id]').count(), `[${day}]에 본 상품이 있어야 한다`).toBeGreaterThan(0);
+      days.push(day);
+    }
+    expect(new Set(days).size, '같은 날짜는 한 번만 표시되어야 한다').toBe(days.length);
+    return days;
   }
 
-  /** 마이 > 나의 쇼핑 정보 관리 > 최근 본 상품 탭 클릭 */
-  async clickRecentlyTab() {
-    await this.click(PcLocators.my.recentlyTab);
+  /** 1:1 문의 작성 화면 확인. 문의는 등록하지 않는다. */
+  async expectInquiryContent() {
+    await this.expectTitle('1:1 문의');
+    const form = this.page.locator(PcLocators.my.inquiryContent);
+    await expect(form.getByRole('button', { name: '서비스를 선택해 주세요.' })).toBeVisible({ timeout: 15_000 });
+    await expect(form.getByRole('button', { name: '문의 유형을 선택해 주세요.' })).toBeVisible();
+    await expect(form.getByPlaceholder('문의(최대 300자)')).toBeVisible();
+    await expect(this.page.getByRole('button', { name: '등록하기', exact: true })).toBeVisible();
   }
 
-  /** 최근 본 상품 노출 여부 반환 */
-  async isRecentlyContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.recentlyContent);
+  /** 1:1문의 답변·상품문의 답변 탭에 내역 또는 내역 없음 안내가 노출되는지 확인한다. */
+  async expectInquiryListContent() {
+    await this.expectTitle('문의 내역');
+    const content = this.page.locator(PcLocators.my.inquiryListContent);
+    for (const name of ['1:1문의 답변', '상품문의 답변']) {
+      await this.selectTab(name);
+      await expect(content.locator(PcLocators.my.noData).or(content.locator('[class*="AccordionBox_item"]')).first(),
+        `[${name}] 내역 또는 내역 없음 안내가 노출되어야 한다`).toBeVisible({ timeout: 15_000 });
+    }
   }
 
-  /** 마이 > 고객 센터 > 1:1 문의하기 탭 클릭 */
-  async clickInquiryTab() {
-    await this.click(PcLocators.my.inquiryTab);
+  /** 공지 사항 목록 확인. 첫 공지의 날짜와 제목을 반환한다. */
+  async expectNoticeContent(): Promise<string> {
+    await this.expectTitle('공지 사항');
+    const first = this.page.locator(PcLocators.my.accordionItem).first();
+    await expect(first, '공지의 날짜와 제목이 노출되어야 한다').toContainText(/\d{4}-\d{2}-\d{2}\s*\S/, { timeout: 15_000 });
+    return (await first.innerText()).replace(/\s+/g, ' ').trim();
   }
 
-  /** 1:1 문의하기 노출 여부 반환 */
-  async isInquiryContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.inquiryContent);
-  }
-
-  /** 마이 > 고객 센터 > 문의 내역 탭 클릭 */
-  async clickInquiryListTab() {
-    await this.click(PcLocators.my.inquiryListTab);
-  }
-
-  /** 문의 내역 노출 여부 반환 */
-  async isInquiryListContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.inquiryListContent);
-  }
-
-  /** 마이 > 고객 센터 > 공지 사항 탭 클릭 */
-  async clickNoticeTab() {
-    await this.click(PcLocators.my.noticeTab);
-  }
-
-  /** 공지 사항 노출 여부 반환 */
-  async isNoticeContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.noticeContent);
-  }
-
-  /** 마이 > 고객 센터 > 자주하는 질문 탭 클릭 */
-  async clickFaqTab() {
-    await this.click(PcLocators.my.faqTab);
-  }
-
-  /** 자주하는 질문 노출 여부 반환 */
-  async isFaqContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.faqContent);
+  /** FAQ 검색창과 질문 목록 확인. 첫 질문을 반환한다. */
+  async expectFaqContent(): Promise<string> {
+    await this.expectTitle('FAQ');
+    await expect(this.page.getByPlaceholder('궁금한 내용')).toBeVisible();
+    const first = this.page.locator(PcLocators.my.accordionItem).first();
+    await expect(first, '질문이 노출되어야 한다').toContainText(/\S/, { timeout: 15_000 });
+    return (await first.innerText()).replace(/\s+/g, ' ').trim();
   }
 }

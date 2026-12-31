@@ -1,12 +1,15 @@
 import { BasePage } from '../../pages/common/BasePage';
+import { MainPage } from '../../pages/web/pc/main.page';
 import { MyPage } from '../../pages/web/pc/my.page';
+import { ProductPage } from '../../pages/web/pc/product.page';
 import { parameter } from '../../utils/step-runner';
+import { ProductSteps } from './product.steps';
 import { notifyManualAuth } from '../../utils/manual-auth';
 
 export class MySteps {
   private myPage: MyPage;
 
-  constructor(basePage: BasePage) {
+  constructor(private basePage: BasePage) {
     this.myPage = new MyPage(basePage.getPage());
   }
 
@@ -108,59 +111,71 @@ export class MySteps {
     return contentVisible;
   }
 
-  /** 나의 쇼핑 활동 > 장바구니 */
+  /** 나의 쇼핑 활동 > 장바구니에 담긴 상품 확인. 비어 있으면 상품을 담아 확인하고 그 상품만 삭제한다. */
   async verifyCart(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickCartTab();
-    return await this.myPage.isCartContentVisible();
+    await this.myPage.openMenu('cart');
+    const items = await new MainPage(this.basePage.getPage()).readCartItems();
+    await parameter('장바구니 상품 개수', String(items.length));
+    if (!items.length) {
+      console.log('[장바구니] 비어 있어 상품을 담아 노출을 확인합니다.');
+      return new ProductSteps(this.basePage).verifyProductCart();
+    }
+    return true;
   }
 
-  /** 나의 쇼핑 활동 > 좋아요 */
+  /** 나의 쇼핑 활동 > 좋아요: 쇼핑 히스토리 화면 확인 */
   async verifyLike(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickLikeTab();
-    return await this.myPage.isLikeContentVisible();
+    await this.myPage.openMenu('like');
+    await parameter('좋아요한 상품 개수', String(await this.myPage.expectLikeContent()));
+    return true;
   }
 
-  /** 나의 쇼핑 활동 > 상품평 */
+  /** 나의 쇼핑 활동 > 상품평: 등록가능/등록 완료 상품평 확인 */
   async verifyReview(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickReviewTab();
-    return await this.myPage.isReviewContentVisible();
+    await this.myPage.openMenu('review');
+    const counts = await this.myPage.expectReviewContent();
+    await parameter('상품평', `등록가능 ${counts.available}개, 등록 완료 ${counts.complete}개`);
+    return true;
   }
 
-  /** 나의 쇼핑 활동 > 최근 본 상품 */
+  /** 나의 쇼핑 활동 > 최근 본 상품: 상품을 하나 본 뒤 날짜별 노출 확인 */
   async verifyRecently(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickRecentlyTab();
-    return await this.myPage.isRecentlyContentVisible();
+    const productPage = new ProductPage(this.basePage.getPage());
+    const productName = await productPage.openCurrentOnAirProduct();
+    const productId = new URL(productPage.getCurrentURL()).pathname.split('/').pop()!;
+    await this.myPage.openMenu('recently');
+    const days = await this.myPage.expectRecentlyContent(productId);
+    await parameter('방금 본 상품', `${productId} ${productName}`);
+    await parameter('표시된 날짜', days.join(', '));
+    console.log('[최근 본 상품] 표시된 날짜:', days.join(', '));
+    return true;
   }
 
   /** 고객 센터 > 1:1 문의하기 */
   async verifyInquiry(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickInquiryTab();
-    return await this.myPage.isInquiryContentVisible();
+    await this.myPage.openMenu('inquiry');
+    await this.myPage.expectInquiryContent();
+    return true;
   }
 
   /** 고객 센터 > 문의 내역 */
   async verifyInquiryList(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickInquiryListTab();
-    return await this.myPage.isInquiryListContentVisible();
+    await this.myPage.openMenu('inquiryList');
+    await this.myPage.expectInquiryListContent();
+    return true;
   }
 
   /** 고객 센터 > 공지 사항 */
   async verifyNotice(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickNoticeTab();
-    return await this.myPage.isNoticeContentVisible();
+    await this.myPage.openMenu('notice');
+    await parameter('첫 공지', await this.myPage.expectNoticeContent());
+    return true;
   }
 
   /** 고객 센터 > 자주하는 질문 */
   async verifyFaq(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickFaqTab();
-    return await this.myPage.isFaqContentVisible();
+    await this.myPage.openMenu('faq');
+    await parameter('첫 질문', await this.myPage.expectFaqContent());
+    return true;
   }
 }
