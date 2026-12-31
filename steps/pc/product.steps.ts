@@ -38,6 +38,7 @@ export class ProductSteps {
   async verifyBroadcastNotification(): Promise<boolean> {
     const productName = await this.enterCurrentProduct();
     const detailUrl = this.productPage.getCurrentURL();
+    const productId = this.currentProductId();
     const alreadyRegistered = await this.productPage.isBroadcastNotificationRegistered();
     // 이미 등록된 상품이면 신청 팝업을 볼 수 없으므로 해제한 뒤 다시 등록하고, 등록된 상태로 둔다.
     if (alreadyRegistered) await this.productPage.removeBroadcastNotification();
@@ -48,7 +49,8 @@ export class ProductSteps {
     let verified = false;
     try {
       await this.productPage.clickBroadcastNotificationRegisterButton();
-      await this.productPage.expectBroadcastNotificationRegistered(productName);
+      const listedName = await this.productPage.expectBroadcastNotificationRegistered(productId);
+      await parameter('알림 목록에 표시된 이름', listedName);
       verified = true;
     } finally {
       if (!alreadyRegistered) {

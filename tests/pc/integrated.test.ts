@@ -11,14 +11,6 @@ import { assertAccountEnv } from '../../utils/account-env';
 test.use({ requiresAuth: false });
 test.beforeAll(() => assertAccountEnv());
 
-const ENV = {
-  name: process.env.NAME ?? '',
-  year: process.env.YEAR ?? '',
-  month: process.env.MONTH ?? '',
-  day: process.env.DAY ?? '',
-  phoneNumber: process.env.PHONE_NUMBER ?? '',
-};
-
 test('통합 테스트', async ({ sharedBasePage }) => {
   test.setTimeout(1_500_000);
 
@@ -55,7 +47,7 @@ test('통합 테스트', async ({ sharedBasePage }) => {
   await run('[테스트케이스 27번] 이용권 등록', () => mySteps.verifyTicket());
   await run('[테스트케이스 28번] 방송 알림 설정', () => mySteps.verifyBroadcastNotification());
   await run('[테스트케이스 29번] 간편 로그인 연결', () => mySteps.verifySimpleLogin());
-  await run('[테스트케이스 30번] 회원 정보 수정', () => mySteps.verifyModifyCustomerInfo(ENV.name, ENV.year, ENV.month, ENV.day, ENV.phoneNumber));
+  await run('[테스트케이스 30번] 회원 정보 수정', () => mySteps.verifyModifyCustomerInfo());
   await run('[테스트케이스 31번] 혜택 관리', () => mySteps.verifyBenefit());
   await run('[테스트케이스 32번] 회원 탈퇴', () => mySteps.verifyWithdrawal());
   await run('[테스트케이스 33번] 장바구니', () => mySteps.verifyCart());

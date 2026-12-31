@@ -16,99 +16,85 @@ export class MySteps {
     await this.myPage.waitForManualAuthentication();
   }
 
+  /** 메뉴를 열고, 본인인증이 필요하면 사용자가 완료할 때까지(최대 5분) 기다린 뒤 본문을 확인한다. */
+  private async verifyMenuWithAuthentication(menu: 'deliveryAddress' | 'modifyCustomerInfo' | 'benefit') {
+    await this.myPage.openMenu(menu);
+    const required = await this.myPage.isAuthenticationRequired(menu);
+    await parameter('본인인증', required ? '수동 진행' : '기존 인증 유효');
+    if (required) await notifyManualAuth('PC', '본인인증');
+    await this.myPage.expectMenuContent(menu, required ? 300_000 : 15_000);
+  }
+
   /** 나의 쇼핑 현황 > 주문 내역 확인 */
   async verifyOrderHistory(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickOrderHistoryTab();
-    return await this.myPage.isOrderListVisible();
+    await this.myPage.openMenu('orderHistory');
+    await this.myPage.expectMenuContent('orderHistory');
+    return true;
   }
 
   /** 나의 쇼핑 현황 > 취소/교환/반품 내역 확인 */
   async verifyClaimHistory(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickClaimHistoryTab();
-    return await this.myPage.isOrderListVisible();
+    await this.myPage.openMenu('claimHistory');
+    await this.myPage.expectMenuContent('claimHistory');
+    return true;
   }
 
   /** 나의 쇼핑 현황 > 거래 증빙 서류 신청/조회 확인 */
   async verifyTaxList(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickTaxListTab();
-    return await this.myPage.isTaxListContentVisible();
+    await this.myPage.openMenu('taxList');
+    await this.myPage.expectMenuContent('taxList');
+    return true;
   }
 
   /** 나의 쇼핑 정보 관리 > 배송지 관리 확인 */
   async verifyDeliveryAddress(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickDeliveryAddressTab();
-    if (await this.myPage.waitForDeliveryAddressAuthenticationRequirement()) {
-      await notifyManualAuth('PC', '본인인증');
-      await this.myPage.waitForDeliveryAddressContent();
-    }
-    const visible = await this.myPage.isDeliveryAddressContentVisible();
-    if (visible) await this.myPage.wait(3);
-    return visible;
+    await this.verifyMenuWithAuthentication('deliveryAddress');
+    return true;
   }
 
   /** 나의 쇼핑 정보 관리 > 환불 계좌 관리 확인 */
   async verifyRefundAccount(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickRefundAccountTab();
-    return await this.myPage.isRefundAccountContentVisible();
+    await this.myPage.openMenu('refundAccount');
+    await this.myPage.expectMenuContent('refundAccount');
+    return true;
   }
 
-  /** 나의 쇼핑 정보 관리 > 이용권등록 확인 */
+  /** 나의 쇼핑 정보 관리 > 이용권 등록 확인 */
   async verifyTicket(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickTicketTab();
-    return await this.myPage.isTicketContentVisible();
+    await this.myPage.openMenu('ticket');
+    await this.myPage.expectMenuContent('ticket');
+    return true;
   }
 
   /** 나의 쇼핑 정보 관리 > 방송 알림 설정 확인 */
   async verifyBroadcastNotification(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickBroadcastNotificationTab();
-    return await this.myPage.isBroadcastNotificationContentVisible();
+    await this.myPage.openMenu('broadcastNotification');
+    await this.myPage.expectBroadcastNotificationContent();
+    return true;
   }
 
   /** 나의 쇼핑 정보 관리 > 간편 로그인 연결 확인 */
   async verifySimpleLogin(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickSimpleLoginTab();
-    return await this.myPage.isSimpleLoginContentVisible();
+    await this.myPage.openMenu('simpleLogin');
+    await this.myPage.expectMenuContent('simpleLogin');
+    return true;
   }
 
-  /** 나의 쇼핑 정보 관리 > 회원 정보 수정 확인 */
-  async verifyModifyCustomerInfo(name: string, year: string, month: string, day: string, phoneNumber: string): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickModifyCustomerInfoTab();
-    // 본인인증
-    const modal = await this.myPage.isModalVisible();
-    await parameter('본인인증', `${modal}`);
-
-    if (modal) {
-      await notifyManualAuth('PC', '본인인증');
-      return await this.myPage.isModifyCustomerInfoContentVisible(300);
-    }
-
-    return await this.myPage.isModifyCustomerInfoContentVisible();
+  /** 나의 쇼핑 정보 관리 > 회원 정보 수정 확인. 정보는 변경하지 않는다. */
+  async verifyModifyCustomerInfo(): Promise<boolean> {
+    await this.verifyMenuWithAuthentication('modifyCustomerInfo');
+    return true;
   }
 
   /** 나의 쇼핑 정보 관리 > 혜택 관리 확인 */
   async verifyBenefit(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickBenefitTab();
-    if (await this.myPage.waitForBenefitAuthenticationRequirement()) {
-      await notifyManualAuth('PC', '본인인증');
-      await this.myPage.waitForBenefitContent();
-    }
+    await this.verifyMenuWithAuthentication('benefit');
     return await this.myPage.isBenefitContentVisible();
   }
 
   /** 나의 쇼핑 정보 관리 > 회원 탈퇴 본인인증 화면 이동 확인 */
   async verifyWithdrawal(): Promise<boolean> {
-    await this.myPage.clickMyButton();
-    await this.myPage.clickWithdrawalTab();
+    await this.myPage.openMenu('withdrawal');
     if (await this.myPage.isWithdrawalContentVisible(2).catch(() => false)) {
       await parameter('본인인증 상태', '기존 인증 유효');
       return true;

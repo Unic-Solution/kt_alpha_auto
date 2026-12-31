@@ -1,6 +1,35 @@
 import { expect } from '@playwright/test';
 import { BasePage } from '../../common/BasePage';
+import { CommonLocators } from '../../common/common.locators';
 import { PcLocators } from './locators';
+
+/** 마이쇼핑 메뉴의 이름과 이동 주소. 메뉴 개수와 순서는 로그인 상태에 따라 달라져 이름으로 찾는다. */
+const MY_MENUS = {
+  orderHistory: { name: '주문 내역', path: '/custord/mypage/order/auth/orderList' },
+  claimHistory: { name: '취소/교환/반품', path: '/custord/mypage/claim/auth/claimSheet' },
+  taxList: { name: '거래 증빙 서류 신청/조회', path: '/custord/mypage/tax/auth/taxList' },
+  deliveryAddress: { name: '배송지 관리', path: '/custord/mypage/auth/deliveryAddress' },
+  refundAccount: { name: '환불 계좌 관리', path: '/custord/mypage/auth/getRefundAccountList' },
+  ticket: { name: '이용권 등록', path: '/custord/mypage/auth/pass' },
+  broadcastNotification: { name: '방송 알림 설정', path: '/custord/mypage/auth/getBroadcastNotificationList' },
+  simpleLogin: { name: '간편 로그인 연결', path: '/custord/mypage/auth/snsAccountLink' },
+  modifyCustomerInfo: { name: '회원 정보 수정', path: '/custord/mypage/auth/modifyCustInfo' },
+  benefit: { name: '혜택 관리', path: '/custord/mypage/auth/benefitsMgmt' },
+  withdrawal: { name: '회원 탈퇴', path: '/custord/customer/auth/withdrawal' },
+} as const;
+
+/** 본문 영역으로 노출을 확인하는 마이쇼핑 화면 */
+const MY_CONTENTS = {
+  orderHistory: PcLocators.my.orderList,
+  claimHistory: PcLocators.my.orderList,
+  taxList: PcLocators.my.taxListContent,
+  deliveryAddress: PcLocators.my.deliveryAddressContent,
+  refundAccount: PcLocators.my.refundAccountContent,
+  ticket: PcLocators.my.ticketContent,
+  simpleLogin: PcLocators.my.simpleLoginContent,
+  modifyCustomerInfo: PcLocators.my.modifyCustomerInfoContent,
+  benefit: PcLocators.my.benefitContent,
+} as const;
 
 export class MyPage extends BasePage {
 
@@ -10,104 +39,44 @@ export class MyPage extends BasePage {
     await this.click(PcLocators.my.myButton);
   }
 
-  /** 마이 > 나의 쇼핑 현황 > 주문 내역 탭 클릭 */
-  async clickOrderHistoryTab() {
-    await this.click(PcLocators.my.orderHistoryTab);
+  /** 홈 > 마이에서 이름이 일치하는 메뉴를 눌러 해당 화면으로 이동했는지 확인한다. */
+  async openMenu(menu: keyof typeof MY_MENUS) {
+    const { name, path } = MY_MENUS[menu];
+    await this.clickMyButton();
+    const pattern = new RegExp(`^\\s*${name.replace(/ /g, '\\s*')}`);
+    const link = this.page.locator(PcLocators.my.menuList).getByRole('listitem').filter({ hasText: pattern }).locator('a').first();
+    await expect(link, `마이쇼핑에 [${name}] 메뉴가 있어야 한다`).toBeVisible({ timeout: 15_000 });
+    const left = (url: URL) => url.pathname === path || url.pathname === '/custord/loginPage';
+    // 화면이 준비되기 전의 클릭은 무시될 수 있어 이동할 때까지 다시 누른다.
+    await expect(async () => {
+      if (!left(new URL(this.page.url()))) await link.click({ timeout: 3_000 });
+      await expect(this.page, `[${name}] 화면으로 이동해야 한다`).toHaveURL(left, { timeout: 5_000 });
+    }).toPass({ timeout: 30_000, intervals: [500] });
+    if (new URL(this.page.url()).pathname !== path) throw new Error(`로그인이 만료되어 [${name}] 화면을 열 수 없습니다. 다시 로그인해 주세요.`);
   }
 
-  /** 주문/취소 내역 노출 여부 반환 */
-  async isOrderListVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.orderList);
+  /** 마이쇼핑 화면의 본문이 노출되는지 확인한다. */
+  async expectMenuContent(menu: keyof typeof MY_CONTENTS, timeout = 15_000) {
+    await expect(this.page.locator(MY_CONTENTS[menu]).first(), `[${MY_MENUS[menu].name}] 본문이 노출되어야 한다`).toBeVisible({ timeout });
+    expect(new URL(this.page.url()).pathname, `[${MY_MENUS[menu].name}] 화면이어야 한다`).toBe(MY_MENUS[menu].path);
   }
 
-  /** 마이 > 나의 쇼핑 현황 > 취소/교환/반품 탭 클릭 */
-  async clickClaimHistoryTab() {
-    await this.click(PcLocators.my.claimHistoryTab);
+  /** 본인인증 화면과 본문 중 먼저 나타나는 쪽을 기다려, 본인인증이 필요한지 반환한다. */
+  async isAuthenticationRequired(menu: 'deliveryAddress' | 'modifyCustomerInfo' | 'benefit'): Promise<boolean> {
+    const content = this.page.locator(MY_CONTENTS[menu]).first();
+    const authentication = this.page.getByRole('heading', { name: '휴대폰번호', exact: true, level: 5 })
+      .or(this.page.getByRole('button', { name: '인증 요청', exact: true }))
+      .or(this.page.locator(CommonLocators.modal.modal))
+      .filter({ visible: true }).first();
+    await expect(content.or(authentication).filter({ visible: true }).first(),
+      `본인인증 화면 또는 [${MY_MENUS[menu].name}] 본문이 노출되어야 한다`).toBeVisible({ timeout: 20_000 });
+    return !await content.isVisible();
   }
 
-  /** 마이 > 나의 쇼핑 현황 > 거래 증빙 서류 신청/조회 탭 클릭 */
-  async clickTaxListTab() {
-    await this.click(PcLocators.my.taxListTab);
-  }
-
-  /** 거래 증빙 서류 신청/조회 내역 노출 여부 반환 */
-  async isTaxListContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.taxListContent);
-  }
-
-  /** 마이 > 나의 쇼핑 정보 관리 > 배송지 관리 탭 클릭 */
-  async clickDeliveryAddressTab() {
-    await this.click(PcLocators.my.deliveryAddressTab);
-  }
-
-  /** 배송지 관리 진입 후 본인인증 화면 또는 실제 본문이 렌더링될 때까지 기다린다. */
-  async waitForDeliveryAddressAuthenticationRequirement(): Promise<boolean> {
-    const authentication = this.page.getByRole('heading', { name: '휴대폰번호', exact: true, level: 5 });
-    const content = this.page.locator(PcLocators.my.deliveryAddressContent);
-    await expect.poll(async () => await authentication.isVisible() || await content.isVisible(), {
-      message: '본인인증 화면 또는 배송지 관리 본문이 노출되어야 한다',
-      timeout: 10_000,
-    }).toBe(true);
-    return await authentication.isVisible();
-  }
-
-  /** 본인인증이 끝나 실제 배송지 관리 본문으로 전환될 때까지 기다린다. */
-  async waitForDeliveryAddressContent(timeout = 300) {
-    await expect(this.page.locator(PcLocators.my.deliveryAddressContent)).toBeVisible({
-      timeout: timeout * 1000,
-    });
-  }
-
-  /** 배송지 관리 노출 여부 반환 */
-  async isDeliveryAddressContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.deliveryAddressContent);
-  }
-
-  /** 마이 > 나의 쇼핑 정보 관리 > 환불 계좌 관리 탭 클릭 */
-  async clickRefundAccountTab() {
-    await this.click(PcLocators.my.refundAccountTab);
-  }
-
-  /** 환불 계좌 관리 노출 여부 반환 */
-  async isRefundAccountContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.refundAccountContent);
-  }
-
-  /** 마이 > 나의 쇼핑 정보 관리 > 이용권등록 탭 클릭 */
-  async clickTicketTab() {
-    await this.click(PcLocators.my.ticketTab);
-  }
-
-  /** 이용권등록 노출 여부 반환 */
-  async isTicketContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.ticketContent);
-  }
-
-  /** 마이 > 나의 쇼핑 정보 관리 > 방송 알림 설정 탭 클릭 */
-  async clickBroadcastNotificationTab() {
-    await this.click(PcLocators.my.broadcastNotificationTab);
-  }
-
-  /** 방송 알림 설정 노출 여부 반환 */
-  async isBroadcastNotificationContentVisible(): Promise<boolean> {
-    await expect(this.page.getByRole('heading', { name: '방송알림', exact: true, level: 1 })).toBeVisible();
+  /** 방송 알림 설정 본문 확인 */
+  async expectBroadcastNotificationContent() {
+    await expect(this.page.getByRole('heading', { name: '방송알림', exact: true, level: 1 })).toBeVisible({ timeout: 15_000 });
     await expect(this.page.getByRole('button', { name: '방송 편성표 보기', exact: true })).toBeVisible();
-    return true;
-  }
-
-  /** 마이 > 나의 쇼핑 정보 관리 > 간편 로그인 연결 탭 클릭 */
-  async clickSimpleLoginTab() {
-    await this.click(PcLocators.my.simpleLoginTab);
-  }
-
-  /** 간편 로그인 연결 노출 여부 반환 */
-  async isSimpleLoginContentVisible(): Promise<boolean> {
-    return await this.isVisible(PcLocators.my.simpleLoginContent);
-  }
-
-  /** 마이 > 나의 쇼핑 정보 관리 > 회원 정보 수정 탭 클릭 */
-  async clickModifyCustomerInfoTab() {
-    await this.click(PcLocators.my.modifyCustomerInfoTab);
   }
 
   /** 마이 > 나의 쇼핑 정보 관리 > 회원 정보 수정 > 본인인증 > 이름 입력 */
@@ -150,12 +119,6 @@ export class MyPage extends BasePage {
     await this.pressSequentially(PcLocators.my.phoneNumberInput, phoneNumber)
   }
 
-  /** 회원 정보 수정 노출 여부 반환 */
-  async isModifyCustomerInfoContentVisible(timeout = 3): Promise<boolean> {
-    await this.waitForElement(PcLocators.my.modifyCustomerInfoContent, timeout).catch(() => {});
-    return await this.page.locator(PcLocators.my.modifyCustomerInfoContent).isVisible();
-  }
-
   /** 마이페이지 하위 화면의 휴대폰 본인인증 필요 여부 */
   async isManualAuthenticationVisible(): Promise<boolean> {
     return await this.page.getByRole('button', { name: '인증 요청', exact: true }).isVisible();
@@ -175,34 +138,6 @@ export class MyPage extends BasePage {
     await expect(content.getByRole('heading', { name: '광고성 정보 수신 동의', exact: true })).toBeVisible();
     await expect(content.getByRole('heading', { name: 'KT 멤버십 인증', exact: true })).toBeVisible();
     return true;
-  }
-
-  /** 마이 > 나의 쇼핑 정보 관리 > 혜택 관리 탭 클릭 */
-  async clickBenefitTab() {
-    await this.click(PcLocators.my.benefitTab);
-  }
-
-  /** 혜택 관리 진입 후 본인인증 화면 또는 실제 본문이 렌더링될 때까지 기다린다. */
-  async waitForBenefitAuthenticationRequirement(): Promise<boolean> {
-    const authentication = this.page.getByRole('heading', { name: '휴대폰번호', exact: true, level: 5 });
-    const content = this.page.locator(PcLocators.my.benefitContent);
-    await expect.poll(async () => await authentication.isVisible() || await content.isVisible(), {
-      message: '본인인증 화면 또는 혜택 관리 본문이 노출되어야 한다',
-      timeout: 10_000,
-    }).toBe(true);
-    return await authentication.isVisible();
-  }
-
-  /** 본인인증이 끝나 실제 혜택 관리 본문으로 전환될 때까지 기다린다. */
-  async waitForBenefitContent(timeout = 300) {
-    await expect(this.page.locator(PcLocators.my.benefitContent)).toBeVisible({
-      timeout: timeout * 1000,
-    });
-  }
-
-  /** 마이 > 나의 쇼핑 정보 관리 > 회원 탈퇴 탭 클릭 */
-  async clickWithdrawalTab() {
-    await this.click(PcLocators.my.withdrawalTab);
   }
 
   /** 회원 탈퇴 본인인증 진입 화면이 완전히 노출됐는지 확인 */

@@ -94,6 +94,9 @@ export class ProductPage extends BasePage {
     await this.broadcastNotificationButton('off').click();
     await expect(this.page.getByRole('heading', { name: '방송 알림 등록', exact: true }), '방송알림 신청 팝업이 노출되어야 한다')
       .toBeVisible({ timeout: 10_000 });
+    // 팝업 내용은 제목보다 늦게 표시된다.
+    await expect(this.page.getByText('방송 시작 5분 전 알림이 발송됩니다.').filter({ visible: true }).first(), '방송알림 신청 내용이 표시되어야 한다')
+      .toBeVisible({ timeout: 10_000 });
   }
 
   /** 광고성 SMS 수신 동의 스위치가 있으면 활성화 */
@@ -109,8 +112,10 @@ export class ProductPage extends BasePage {
 
   /** 상품 알림만 검증하도록 함께 알림등록을 해제 */
   async disableTogetherNotification() {
-    // 함께 방송하는 상품이 여러 개면 스위치도 여러 개다.
-    for (const checkbox of await this.page.getByRole('checkbox', { name: '함께 알림등록', exact: true }).all()) {
+    // 함께 방송하는 상품·프로그램마다 스위치가 있고, 팝업보다 늦게 표시될 수 있다.
+    const checkboxes = this.page.getByRole('checkbox', { name: '함께 알림등록', exact: true });
+    await checkboxes.first().waitFor({ state: 'attached', timeout: 3_000 }).catch(() => {});
+    for (const checkbox of await checkboxes.all()) {
       if (!await checkbox.isChecked()) continue;
       await checkbox.locator('xpath=..').click();
       await expect(checkbox).not.toBeChecked();
@@ -122,18 +127,34 @@ export class ProductPage extends BasePage {
     await this.click(PcLocators.product.broadcastNotificationRegisterButton);
   }
 
-  /** 등록 완료 안내를 확인하고 내 방송알림 목록에 해당 상품이 있는지 확인 */
-  async expectBroadcastNotificationRegistered(productName: string) {
+  /** 등록 완료 안내를 확인하고 내 방송알림 목록에 해당 상품이 있는지 확인. 목록에는 상세와 다른 상품명이 표시되어 상품코드로 비교한다. */
+  async expectBroadcastNotificationRegistered(productId: string) {
     await expect(this.page.getByText('방송알림이 등록 되었습니다.').filter({ visible: true }).first(), '방송알림 등록 완료 안내')
       .toBeVisible({ timeout: 10_000 });
     await this.page.locator(PcLocators.product.myBroadcastNotificationButton).filter({ visible: true }).first().click();
     await expect(this.page, '내 방송알림 목록으로 이동해야 한다').toHaveURL(
       url => url.pathname === '/custord/mypage/auth/getBroadcastNotificationList', { timeout: 15_000 });
-    const normalize = (name: string) => name.replace(/\s/g, '');
-    const titles = this.page.locator('main [class*="GetBroadcastNotificationList_title"]');
-    await expect.poll(async () => (await titles.allTextContents()).map(normalize), {
-      timeout: 15_000, message: `방송알림 목록에 등록한 상품이 있어야 한다: ${productName}`,
-    }).toContainEqual(expect.stringContaining(normalize(productName)));
+    const listUrl = this.page.url();
+    const items = this.page.locator('main [class*="GetBroadcastNotificationList_item"]');
+    await expect(items.first(), '방송알림 목록에 등록한 알림이 있어야 한다').toBeVisible({ timeout: 15_000 });
+    const names: string[] = [];
+    for (let i = 0; i < Math.min(await items.count(), 10); i++) {
+      const item = items.nth(i);
+      // 프로그램 알림은 상품 상세로 연결되지 않는다.
+      if (await item.getByText('프로그램', { exact: true }).count()) continue;
+      const title = item.locator('[class*="GetBroadcastNotificationList_title"]').first();
+      const name = (await title.innerText()).trim();
+      names.push(name);
+      // 화면이 준비되기 전의 클릭은 무시될 수 있어 이동할 때까지 다시 누른다.
+      await expect(async () => {
+        if (this.page.url() === listUrl) await title.click({ timeout: 3_000 });
+        await expect(this.page).not.toHaveURL(listUrl, { timeout: 3_000 });
+      }, `방송알림 목록에서 상품 상세로 이동해야 한다: ${name}`).toPass({ timeout: 15_000, intervals: [500] });
+      if (new URL(this.page.url()).pathname === `/display/product/${productId}`) return name;
+      await this.goToUrl(listUrl);
+      await expect(items.first()).toBeVisible({ timeout: 15_000 });
+    }
+    throw new Error(`방송알림 목록에서 등록한 상품(${productId})을 찾지 못했습니다. 목록: ${names.join(', ')}`);
   }
 
   /** 상품 상세에서 현재 상품의 방송알림만 해제한다. 다른 방송알림은 변경하지 않는다. */
