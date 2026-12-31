@@ -199,13 +199,14 @@ export class MainSteps {
     }
   }
 
-  /** 특가상품 방문 후 메인에서 방금 본 상품과 비슷한 상품 구좌 확인 */
-  async verifySpecialPriceRecentlyViewedRecommendation(): Promise<boolean> {
-    const result = await this.mainPage.verifySpecialPriceRecentlyViewedRecommendation();
-    parameter('방문 상품 ID', result.productId);
-    parameter('방문 상품명', result.productName);
-    parameter('유사 추천 상품 개수', `${result.similarProductCount}`);
-    console.log('[특가상품/방금 본 상품과 비슷한 상품]', result);
+  /** 홈 전시구좌 상품 상세 → 뒤로가기 → 선택한 상품 하단 추천구좌 노출 및 추천 상품 상세 이동 확인 */
+  async verifyHomeDisplayRecommendation(): Promise<boolean> {
+    const result = await this.mainPage.verifyHomeDisplayRecommendation();
+    parameter('전시구좌', result.sectionName);
+    parameter('방문 상품', `${result.productId} ${result.productName}`);
+    parameter('추천 상품 수', String(result.selected.count));
+    parameter('선택한 추천 상품', `${result.selected.productId} ${result.selected.productName}`);
+    console.log('[홈 전시구좌 추천구좌]', result);
     return true;
   }
 
@@ -269,6 +270,7 @@ export class MainSteps {
     parameter('혜택/기획전 페이지 이동 확인', result.benefitUrl);
     parameter('선택한 기획전 배너', result.bannerName);
     parameter('기획 페이지 URL', result.specialPlanUrl);
+    parameter('도착 페이지 제목', result.pageTitle);
     console.log('[혜택/이벤트 및 기획전 이동]', result);
     return true;
   }
@@ -278,6 +280,7 @@ export class MainSteps {
     const result = await this.mainPage.verifyTodayBenefit();
     parameter('선택한 오늘의 혜택', result.benefitName);
     parameter('기획전 페이지 URL', result.specialPlanUrl);
+    parameter('도착 페이지 제목', result.pageTitle);
     console.log('[오늘의 혜택 기획전 이동]', result);
     return true;
   }
@@ -287,6 +290,7 @@ export class MainSteps {
     const result = await this.mainPage.verifyMonthlyCardBenefits();
     parameter('노출된 카드 혜택 수', String(result.cardCount));
     parameter('카드 혜택 페이지 URL', result.cardBenefitUrl);
+    parameter('도착 페이지 제목', result.pageTitle);
     console.log('[이달의 카드 혜택 페이지 이동]', result);
     return true;
   }
@@ -297,6 +301,7 @@ export class MainSteps {
     parameter('노출된 쇼핑 TIP 수', String(result.tipCount));
     parameter('선택한 쇼핑 TIP', result.tipName);
     parameter('프로모션 페이지 URL', result.promotionUrl);
+    parameter('도착 페이지 제목', result.pageTitle);
     console.log('[쇼핑 TIP 프로모션 페이지 이동]', result);
     return true;
   }

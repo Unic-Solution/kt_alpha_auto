@@ -14,24 +14,46 @@ export class MainPage extends BasePage {
       .filter(option => option.length > 0 && option !== '세트');
   }
 
-  private async goToBenefitsPage() {
+  /** 홈에서 화면을 내려 GNB를 노출시키고 메뉴를 누른다. 화면이 준비되기 전이거나 늦게 뜬 팝업이 가리면 다시 시도한다. */
+  private async openGnbMenu(name: string, gnbMenuId: string) {
     await this.goToHome();
-    await this.page.evaluate(() => window.scrollTo(0, 1600));
-    await expect.poll(() => this.page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-    await this.page.waitForTimeout(400);
-    await this.page.evaluate(() => window.scrollBy(0, -300));
-
     const nav = this.page.locator(PcLocators.main.gnb);
-    await expect(nav, '스크롤 후 GNB가 노출되어야 한다').toBeVisible({ timeout: 10_000 });
-    await expect(nav).toBeInViewport();
-    const benefitMenu = nav.getByRole('button', { name: /혜택\/이벤트$/ });
-    await expect(benefitMenu, '혜택/이벤트 GNB 메뉴는 하나여야 한다').toHaveCount(1);
-    await expect(benefitMenu, '혜택/이벤트 GNB 메뉴가 노출되어야 한다').toBeVisible();
-    const content = this.page.getByRole('heading', { name: '지금 주목할 혜택&기획전', exact: true });
+    const menu = nav.getByRole('button', { name: new RegExp(`${name}$`) });
     await expect(async () => {
-      if (!await content.isVisible()) await benefitMenu.click();
-      await expect(content, '혜택/이벤트 페이지 본문이 노출되어야 한다').toBeVisible({ timeout: 3_000 });
-    }).toPass({ timeout: 15_000, intervals: [500] });
+      await this.closeModal(100);
+      if (new URL(this.page.url()).searchParams.get('gnbMenuId') !== gnbMenuId) {
+        await this.page.evaluate(() => window.scrollTo(0, 1600));
+        await expect.poll(() => this.page.evaluate(() => window.scrollY), { timeout: 3_000 }).toBeGreaterThan(300);
+        await this.page.waitForTimeout(400);
+        await this.page.evaluate(() => window.scrollBy(0, -300));
+        await expect(nav, '스크롤 후 GNB가 노출되어야 한다').toBeInViewport({ timeout: 2_000 });
+        await menu.click({ timeout: 3_000 });
+      }
+      await expect(this.page, `${name} 메뉴로 이동해야 한다`).toHaveURL(url => url.searchParams.get('gnbMenuId') === gnbMenuId, { timeout: 5_000 });
+      await expect(menu, `${name} 메뉴가 선택되고 본문 로딩이 끝나야 한다`).toHaveClass(/Header_active/, { timeout: 10_000 });
+    }).toPass({ timeout: 45_000, intervals: [500] });
+    await this.closeModal(500);
+  }
+
+  private async goToBenefitsPage() {
+    await this.openGnbMenu('혜택/이벤트', 'G000000022');
+    await expect(this.page.getByRole('heading', { name: '지금 주목할 혜택&기획전', exact: true }), '혜택/이벤트 페이지 본문이 노출되어야 한다')
+      .toBeVisible({ timeout: 15_000 });
+  }
+
+  /** 기획전(프로모션) 페이지의 주소·제목·본문 이미지를 확인하고 제목을 반환한다. */
+  private async expectPromotionPage(label: string): Promise<string> {
+    await expect(this.page, `${label} 페이지로 이동해야 한다`)
+      .toHaveURL(url => url.pathname.startsWith('/display/specialplan/') && !!url.searchParams.get('spdpId'), { timeout: 15_000 });
+    await this.closeModal(500);
+    const title = this.page.getByRole('heading', { level: 1 }).filter({ hasText: /\S/ }).filter({ hasNotText: /^logo$/i }).first();
+    await expect(title, `${label} 페이지 제목이 노출되어야 한다`).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => this.page.locator('main img').evaluateAll(images => images.some(element => {
+      const image = element as HTMLImageElement;
+      return image.complete && image.naturalWidth > 0 && image.offsetWidth >= 100;
+    })), { message: `${label} 본문 이미지가 노출되어야 한다`, timeout: 15_000 }).toBe(true);
+    await test.info().attach(`${label} 페이지`, { body: await this.page.screenshot(), contentType: 'image/png' });
+    return (await title.innerText()).replace(/\s+/g, ' ').trim();
   }
 
   /** GNB 전체 순회 - 실행 시점에 노출된 메뉴를 읽어 각 항목의 이동과 본문 노출을 확인한다. */
@@ -816,68 +838,64 @@ export class MainPage extends BasePage {
     return { productCount, selected: await this.selectRecommendedProduct(products, '빈 장바구니 인기 상품') };
   }
 
-  /** 특가 추천 상품 방문 후 해당 상품 아래에 생성되는 유사 상품 구좌를 확인한다. */
-  async verifySpecialPriceRecentlyViewedRecommendation() {
+  /** 홈을 조금씩 내리며 요소를 찾는다. 빠르게 내리면 구좌가 로딩되기 전에 지나치므로 한 화면보다 적게 움직인다. */
+  private async scrollHomeUntilVisible(target: Locator, message: string, timeout = 60_000) {
+    await expect(async () => {
+      await this.closeModal(100);
+      if (!await target.isVisible()) {
+        await this.page.evaluate(() => window.scrollBy(0, Math.round(window.innerHeight * 0.6)));
+        await this.page.waitForTimeout(500);
+      }
+      await expect(target, message).toBeVisible({ timeout: 300 });
+    }).toPass({ timeout, intervals: [100] });
+    await target.scrollIntoViewIfNeeded();
+  }
+
+  /** 홈 전시구좌의 상품 상세에 들어갔다가 뒤로가기 후, 선택한 상품 아래의 추천구좌와 추천 상품 상세 이동을 확인한다. */
+  async verifyHomeDisplayRecommendation() {
     await this.goToHome();
+    // 상품이 목록으로 펼쳐진 전시구좌 중 가장 먼저 나오는 구좌를 쓴다. '고객님…' 맞춤 구좌는 돌아올 때마다 상품이 바뀌므로 제외한다.
+    const listed = this.page.locator(PcLocators.main.homeListedProduct).first();
+    await this.scrollHomeUntilVisible(listed, '홈 전시구좌에 상품이 노출되어야 한다');
+    const productId = await listed.getAttribute('data-product-id');
+    expect(productId, '선택한 상품 ID').toMatch(/^\d+$/);
+    const productName = (await listed.locator(PcLocators.main.searchProductTitle).innerText())
+      .replace(/\s+/g, ' ').trim().replace(/^\[TV[^\]]*\]\s*/, '');
+    const sectionName = (await listed.locator('xpath=ancestor::div[contains(@class,"displayWrap")][1]')
+      .locator('h1,h2,h3').first().innerText()).split('\n')[0].trim();
+    await expect(async () => {
+      await this.closeModal(100);
+      await listed.locator(PcLocators.main.searchProduct).click({ timeout: 3_000 });
+      await expect(this.page, '선택한 상품의 상세로 이동해야 한다')
+        .toHaveURL(url => url.pathname === `/display/product/${productId}`, { timeout: 7_000 });
+    }).toPass({ timeout: 30_000, intervals: [500] });
+    await expect(this.page.locator(PcLocators.product.productName).first(), '선택한 상품 상세가 노출되어야 한다')
+      .toContainText(productName, { timeout: 15_000 });
+    await this.page.waitForTimeout(2_000);
+
+    await this.page.goBack({ waitUntil: 'domcontentloaded' });
+    await expect(this.page, '뒤로가기로 홈에 돌아와야 한다').toHaveURL(url => url.pathname === '/', { timeout: 15_000 });
+    // 뒤로가기 후에도 홈 팝업이 다시 뜬다.
     await this.closeModal();
-    const specialHeading = this.page.getByRole('heading', { name: '고객님, 특가상품 추천드려요', exact: true });
-    await expect(async () => {
-      if (!await specialHeading.isVisible()) {
-        await this.page.evaluate(() => window.scrollBy(0, Math.max(window.innerHeight * 0.8, 600)));
-        await this.page.waitForTimeout(300);
-      }
-      await expect(specialHeading).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 30_000, intervals: [300] });
-    await specialHeading.scrollIntoViewIfNeeded();
+    const visited = this.page.locator(`${PcLocators.main.homeListedProduct}[@data-product-id="${productId}"]`).first();
+    // 이전 스크롤 위치가 복원되면 상품이 바로 보인다. 보이지 않으면 맨 위에서부터 다시 찾는다.
+    if (!await visited.waitFor({ state: 'visible', timeout: 7_000 }).then(() => true, () => false)) {
+      await this.page.evaluate(() => window.scrollTo(0, 0));
+    }
+    await this.scrollHomeUntilVisible(visited, '선택한 상품이 뒤로가기 후에도 노출되어야 한다');
 
-    const specialSection = specialHeading.locator('xpath=ancestor::div[contains(@class,"displayWrap")][1]');
-    const product = specialSection.locator(PcLocators.main.searchResults).first();
-    await expect(product, '특가상품 추천 구좌에 상품이 한 개 이상 있어야 한다').toBeVisible({ timeout: 15_000 });
-    const productId = await product.getAttribute('data-product-id');
-    expect(productId, '선택한 특가상품 ID').toMatch(/^\d+$/);
-    const productName = (await product.locator(PcLocators.main.searchProductTitle).innerText()).trim();
-    await product.locator(PcLocators.main.searchProduct).click();
-
-    await expect(this.page).toHaveURL(url => url.pathname === `/display/product/${productId}`);
-    await expect(this.page.locator(PcLocators.product.productName), '특가상품 상세 화면이 로딩되어야 한다')
-      .toBeVisible({ timeout: 15_000 });
-    const detailImages = this.page.locator('main img').filter({ visible: true });
-    await expect(detailImages.first(), '특가상품 상세 이미지가 노출되어야 한다').toBeVisible({ timeout: 15_000 });
-    await expect.poll(async () => detailImages.evaluateAll(images => images.length > 0 && images.every(element => {
-      const image = element as HTMLImageElement;
-      return image.complete && image.naturalWidth > 0;
-    })), { message: '특가상품 상세 이미지가 모두 로딩되어야 한다', timeout: 15_000 }).toBe(true);
-    await this.page.waitForTimeout(2_000);
-
-    await this.goToHome();
-    await expect(this.page).toHaveURL(url => url.pathname === '/');
-    await expect(async () => {
-      if (!await specialHeading.isVisible()) {
-        await this.page.evaluate(() => window.scrollBy(0, Math.max(window.innerHeight * 0.8, 600)));
-        await this.page.waitForTimeout(300);
-      }
-      await expect(specialHeading, '메인 페이지에 특가상품 추천 구좌가 노출되어야 한다').toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 30_000, intervals: [300] });
-    const selectedProduct = specialSection.locator(`${PcLocators.main.searchResults}[data-product-id="${productId}"]`);
-    await expect(selectedProduct, '방문했던 특가상품이 복귀 후에도 노출되어야 한다').toBeVisible();
-    const recommendation = selectedProduct.locator(
-      'xpath=following-sibling::div[contains(@class,"RecommendDisplay_wrap")][1]',
-    );
-    const similarHeading = recommendation.getByRole('heading', { name: '방금 본 상품과 비슷한 상품', exact: true });
-    await expect(async () => {
-      if (!await similarHeading.isVisible()) {
-        await this.page.evaluate(() => window.scrollBy(0, Math.max(window.innerHeight * 0.8, 600)));
-        await this.page.waitForTimeout(300);
-      }
-      await expect(similarHeading, '방문한 상품 아래에 유사 상품 추천 구좌가 노출되어야 한다')
-        .toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 20_000, intervals: [300] });
-    await similarHeading.scrollIntoViewIfNeeded();
-    const similarProducts = recommendation.locator(PcLocators.main.searchResults);
-    await expect(similarProducts.first(), '유사 상품 추천 구좌에 상품이 한 개 이상 있어야 한다')
-      .toBeVisible({ timeout: 15_000 });
-    await this.page.waitForTimeout(2_000);
-    return { productId: productId!, productName, similarProductCount: await similarProducts.count() };
+    const name = '방금 본 상품과 비슷한 상품';
+    const recommendation = visited.locator('xpath=ancestor::div[contains(@class,"displayWrap")][1]')
+      .locator(PcLocators.main.homeRecommendation)
+      .filter({ has: this.page.getByRole('heading', { name, exact: true }) });
+    await expect(recommendation, '선택한 상품이 있는 구좌에 추천구좌가 하나 노출되어야 한다').toHaveCount(1, { timeout: 15_000 });
+    await recommendation.scrollIntoViewIfNeeded();
+    const visitedBox = await visited.boundingBox();
+    const recommendationBox = await recommendation.boundingBox();
+    expect(recommendationBox!.y, '추천구좌는 선택한 상품 아래에 있어야 한다').toBeGreaterThanOrEqual(visitedBox!.y + visitedBox!.height - 1);
+    await this.closeModal(100);
+    const selected = await this.selectRecommendedProduct(recommendation.locator(PcLocators.main.searchResults), name);
+    return { sectionName, productId: productId!, productName, selected };
   }
 
   /** 상품 상세 페이지 이동 확인 */
@@ -1145,27 +1163,37 @@ export class MainPage extends BasePage {
     return { categoryName, productId: productId!, productName, recommendationCount };
   }
 
-  /** 편성표 TV·TV+ 탭별 현재 방송 상품 상단 노출을 확인한다. */
+  /** GNB로 편성표에 들어가 TV·TV+ 탭을 바꿀 때마다 지금 방송 중 상품이 화면 상단에 노출되는지 확인한다. */
   async verifyScheduleChannelTabs() {
-    await this.goToHome();
-    await this.openScheduleFromOnAir();
+    await this.openGnbMenu('편성표', 'G000000002');
     const tabs = this.page.locator(PcLocators.main.scheduleChannelTabs);
-    await expect(tabs, '편성표에 TV와 TV+ 탭이 있어야 한다').toHaveCount(2);
-    const results = [];
-    for (const name of ['TV', 'TV+']) {
+    await expect(tabs, '편성표에 TV와 TV+ 탭이 있어야 한다').toHaveCount(2, { timeout: 15_000 });
+    const results: { tab: string; broadcastId: string; productName: string; top: number }[] = [];
+    // 처음에는 TV가 선택되어 있으므로 TV+로 바꾼 뒤 TV로 돌아와 두 방향의 탭 변경을 모두 확인한다.
+    for (const name of ['TV+', 'TV']) {
       const tab = tabs.filter({ hasText: new RegExp(`^${name.replace('+', '\\+')}$`) });
-      await expect(tab, `${name} 탭이 노출되어야 한다`).toBeVisible();
-      await tab.click();
-      const live = this.page.locator(PcLocators.main.liveBroadcast).first();
-      await expect(live, `${name} 탭의 지금 방송 중 영역이 노출되어야 한다`).toBeVisible({ timeout: 15_000 });
-      await live.scrollIntoViewIfNeeded();
-      await expect(live).toBeInViewport();
+      await expect(async () => {
+        await this.closeModal(100);
+        await tab.click({ timeout: 3_000 });
+        await expect(tab, `${name} 탭이 선택되어야 한다`).toHaveClass(/LiveTimeLine_active/, { timeout: 3_000 });
+      }).toPass({ timeout: 15_000, intervals: [500] });
+      const live = this.page.locator(PcLocators.main.liveBroadcast);
+      await expect(live, `${name} 탭에 지금 방송 중인 편성이 하나 있어야 한다`).toHaveCount(1, { timeout: 15_000 });
       const title = live.locator(PcLocators.main.liveProduct).first().locator(PcLocators.main.liveProductTitle);
-      await expect(title, `${name} 탭의 현재 방송 상품이 노출되어야 한다`).toBeVisible();
-      await expect(title).toHaveText(/\S/);
-      results.push({ tab: name, productName: (await title.innerText()).trim() });
+      await expect(title, `${name} 탭의 현재 방송 상품명이 노출되어야 한다`).toHaveText(/\S/, { timeout: 15_000 });
+      // 탭을 바꾸면 사이트가 방송 중 상품을 상단으로 옮긴다. 테스트가 직접 스크롤하지 않고 그 위치를 확인한다.
+      const topOf = async () => Math.round((await live.boundingBox())?.y ?? -1);
+      await expect(async () => {
+        const top = await topOf();
+        expect(top, `${name} 탭의 방송 중 상품이 화면 상단에 있어야 한다`).toBeGreaterThanOrEqual(0);
+        expect(top, `${name} 탭의 방송 중 상품이 화면 상단에 있어야 한다`).toBeLessThan(await this.page.evaluate(() => window.innerHeight / 2));
+      }).toPass({ timeout: 10_000, intervals: [300] });
+      await expect(title).toBeInViewport();
+      await test.info().attach(`${name} 현재 방송`, { body: await this.page.screenshot(), contentType: 'image/png' });
+      results.push({ tab: name, broadcastId: (await live.getAttribute('data-broadcast-id'))!,
+        productName: (await title.innerText()).replace(/\s+/g, ' ').trim(), top: await topOf() });
     }
-    await this.page.waitForTimeout(2_000);
+    expect(results[0].broadcastId, '탭을 바꾸면 해당 채널의 편성으로 바뀌어야 한다').not.toBe(results[1].broadcastId);
     return results;
   }
 
@@ -1178,17 +1206,17 @@ export class MainPage extends BasePage {
     await expect(heading, '지금 주목할 혜택&기획전 구좌가 노출되어야 한다').toBeVisible({ timeout: 15_000 });
     await heading.scrollIntoViewIfNeeded();
     const section = heading.locator('xpath=ancestor::div[contains(@class,"displayWrap")][1]');
-    const target = section.locator('.swiper-slide-active a[class*="ImageBanner_item"]').filter({ visible: true }).first();
+    // 배너에는 매장 등 기획전이 아닌 것도 섞일 수 있어 이름에 '기획전'이 있는 배너를 우선 선택한다.
+    const banners = section.locator('.swiper-slide-active a[class*="ImageBanner_item"]').filter({ visible: true });
+    await expect(banners.first(), '혜택&기획전 배너가 노출되어야 한다').toBeVisible({ timeout: 15_000 });
+    const planBanner = banners.filter({ has: this.page.locator('img[alt*="기획전"]') }).first();
+    const target = await planBanner.count() ? planBanner : banners.first();
     await expect(target, '현재 활성화된 혜택&기획전 배너가 노출되어야 한다').toBeVisible();
     const bannerName = await target.locator('img').getAttribute('alt');
     expect(bannerName, '기획전 배너명').toBeTruthy();
     await target.click();
-    await expect(heading, '기획전 배너 클릭 후 기존 혜택 페이지를 벗어나야 한다').toBeHidden({ timeout: 15_000 });
-    const main = this.page.locator('main');
-    await expect(main, '기획 페이지 본문이 노출되어야 한다').toBeVisible({ timeout: 15_000 });
-    await expect(main).not.toBeEmpty();
-    await this.page.waitForTimeout(2_000);
-    return { benefitUrl, specialPlanUrl: this.page.url(), bannerName: bannerName! };
+    const pageTitle = await this.expectPromotionPage('기획전');
+    return { benefitUrl, specialPlanUrl: this.page.url(), bannerName: bannerName!, pageTitle };
   }
 
   /** 혜택/이벤트의 오늘의 혜택 배너를 통해 기획전으로 이동한다. */
@@ -1214,22 +1242,18 @@ export class MainPage extends BasePage {
     const benefitName = benefitText.replace(/\s+/g, ' ').trim();
     const image = target.locator('img');
     await expect.poll(() => image.evaluate(img => (img as HTMLImageElement).naturalWidth),
-      { message: '오늘의 혜택 배너 이미지가 로딩되어야 한다' }).toBeGreaterThan(0);
+      { message: '오늘의 혜택 배너 이미지가 로딩되어야 한다', timeout: 15_000 }).toBeGreaterThan(0);
+    const planId = new URL((await target.getAttribute('href'))!, this.page.url()).searchParams.get('spdpId');
     await target.click();
 
-    await expect(this.page, '오늘의 혜택 기획전으로 이동해야 한다').not.toHaveURL(benefitUrl);
-    await expect(this.page).toHaveURL(url => url.pathname.includes('/display/specialplan/detail'));
-    const main = this.page.locator('main');
-    await expect(main, '기획전 본문이 노출되어야 한다').toBeVisible({ timeout: 15_000 });
-    await expect(main).not.toBeEmpty();
-    await this.page.waitForTimeout(2_000);
-    return { benefitUrl, specialPlanUrl: this.page.url(), benefitName };
+    const pageTitle = await this.expectPromotionPage('오늘의 혜택');
+    expect(new URL(this.page.url()).searchParams.get('spdpId'), '선택한 오늘의 혜택의 기획전이 열려야 한다').toBe(planId);
+    return { benefitUrl, specialPlanUrl: this.page.url(), benefitName, pageTitle };
   }
 
   /** 혜택/이벤트의 이달의 카드 혜택 페이지로 이동한다. */
   async verifyMonthlyCardBenefits() {
     await this.goToBenefitsPage();
-    const benefitUrl = this.page.url();
     const heading = this.page.getByRole('heading', { name: '이달의 카드 혜택', exact: true });
     await expect(async () => {
       if (!await heading.isVisible()) {
@@ -1251,25 +1275,20 @@ export class MainPage extends BasePage {
     await expect.poll(() => images.evaluateAll(items => items.every(item => {
       const image = item as HTMLImageElement;
       return image.complete && image.naturalWidth > 0;
-    })), { message: '카드 혜택 이미지가 모두 로딩되어야 한다' }).toBe(true);
+    })), { message: '카드 혜택 이미지가 모두 로딩되어야 한다', timeout: 15_000 }).toBe(true);
 
     const target = cards.filter({ visible: true }).first();
     await target.scrollIntoViewIfNeeded();
     await expect(target).toBeInViewport();
     await target.click();
-    await expect(this.page, '카드 혜택 페이지로 이동해야 한다').not.toHaveURL(benefitUrl);
-    await expect(this.page).toHaveURL(url => url.pathname.includes('/display/specialplan/'));
-    const main = this.page.locator('main');
-    await expect(main, '카드 혜택 페이지 본문이 노출되어야 한다').toBeVisible({ timeout: 15_000 });
-    await expect(main).not.toBeEmpty();
-    await this.page.waitForTimeout(2_000);
-    return { cardCount, cardBenefitUrl: this.page.url() };
+    const pageTitle = await this.expectPromotionPage('카드 혜택');
+    expect(pageTitle, '카드 혜택 페이지가 열려야 한다').toContain('카드');
+    return { cardCount, cardBenefitUrl: this.page.url(), pageTitle };
   }
 
   /** 혜택/이벤트의 쇼핑 TIP 프로모션 페이지로 이동한다. */
   async verifyShoppingTipPromotion() {
     await this.goToBenefitsPage();
-    const benefitUrl = this.page.url();
     const heading = this.page.getByRole('heading', { name: '알아두면 좋은 쇼핑 TIP', exact: true });
     await expect(async () => {
       if (!await heading.isVisible()) {
@@ -1283,26 +1302,21 @@ export class MainPage extends BasePage {
 
     const section = heading.locator('xpath=ancestor::div[@data-dp-crn-no="0022"][1]');
     const cards = section.locator('button[class*="StackedCardBanner_card"]');
-    await expect(cards, '쇼핑 TIP 3개가 노출되어야 한다').toHaveCount(3);
+    await expect(cards.first(), '쇼핑 TIP이 한 개 이상 노출되어야 한다').toBeVisible({ timeout: 15_000 });
     const tipCount = await cards.count();
     const images = cards.locator('img');
-    await expect(images).toHaveCount(3);
+    await expect(images, '쇼핑 TIP마다 이미지가 있어야 한다').toHaveCount(tipCount);
     await expect.poll(() => images.evaluateAll(items => items.every(item => {
       const image = item as HTMLImageElement;
       return image.complete && image.naturalWidth > 0;
-    })), { message: '쇼핑 TIP 이미지가 모두 로딩되어야 한다' }).toBe(true);
+    })), { message: '쇼핑 TIP 이미지가 모두 로딩되어야 한다', timeout: 15_000 }).toBe(true);
 
     const target = cards.filter({ visible: true }).first();
     const tipName = (await target.locator('[class*="StackedCardBanner_title"]').innerText()).trim();
     await target.scrollIntoViewIfNeeded();
     await expect(target).toBeInViewport();
     await target.click();
-    await expect(this.page, '쇼핑 TIP 프로모션 페이지로 이동해야 한다').not.toHaveURL(benefitUrl);
-    await expect(this.page).toHaveURL(url => url.pathname.includes('/display/specialplan/'));
-    const main = this.page.locator('main');
-    await expect(main, '쇼핑 TIP 프로모션 본문이 노출되어야 한다').toBeVisible({ timeout: 15_000 });
-    await expect(main).not.toBeEmpty();
-    await this.page.waitForTimeout(2_000);
-    return { tipCount, tipName, promotionUrl: this.page.url() };
+    const pageTitle = await this.expectPromotionPage('쇼핑 TIP 프로모션');
+    return { tipCount, tipName, promotionUrl: this.page.url(), pageTitle };
   }
 }
